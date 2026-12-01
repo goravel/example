@@ -782,6 +782,8 @@ func (s *NotificationTestSuite) TestSendQueuedNotificationBackoffWithoutTriesSer
 	item := s.readQueuedNotificationItem("default")
 	s.Zero(item.Tries)
 	s.Equal([]int64{1000}, item.Backoff) // 1s → ms
+
+	s.clearQueuedJobs("default")
 }
 
 func (s *NotificationTestSuite) TestSendQueuedNotificationBackoffWithoutTriesFallsBackToWorkerTries() {
@@ -840,6 +842,8 @@ func (s *NotificationTestSuite) TestSendQueuedOrderFailedCapturesRetryPolicy() {
 	item := s.readQueuedNotificationItem("default")
 	s.Equal(3, item.Tries)
 	s.Equal([]int64{1000, 2000}, item.Backoff) // demo [1s, 2s] → ms
+
+	s.clearQueuedJobs("default")
 }
 
 func (s *NotificationTestSuite) TestSendQueuedNotificationRetriesTransientFailure() {
@@ -924,6 +928,14 @@ func (s *NotificationTestSuite) readQueuedNotificationItem(queue string) queuedN
 	var item queuedNotificationItem
 	s.Require().NoError(json.Unmarshal([]byte(payload.Args[0].Value), &item))
 	return item
+}
+
+// clearQueuedJobs deletes every job on the queue. A job left behind by a
+// dispatch-only test is picked up by a runner restored after the test, which
+// no longer knows the test's channel, and its failure lands in failed_jobs.
+func (s *NotificationTestSuite) clearQueuedJobs(queue string) {
+	_, err := facades.DB().Table("jobs").Where("queue", queue).Delete()
+	s.Require().NoError(err)
 }
 
 // listRelativeMigrationFiles lists *.go files under the cwd-relative
