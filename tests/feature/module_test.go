@@ -58,6 +58,7 @@ func (s *ModuleTestSuite) TestRegistry() {
 		"commands":          false,
 		"jobs":              false,
 		"events":            false,
+		"event-listeners":   false,
 		"schedule":          false,
 		"views":             true,
 		"translations":      true,

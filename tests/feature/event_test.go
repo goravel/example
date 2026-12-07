@@ -51,12 +51,12 @@ func (s *EventTestSuite) TearDownTest() {
 }
 
 func (s *EventTestSuite) TestDispatchBootstrappedEvents() {
-	s.NoError(facades.Event().Dispatch(&events.OrderShipped{}, []event.Arg{
-		{Type: "string", Value: "I'm OrderShipped"},
+	s.NoError(facades.Event().Dispatch(event.Of(&events.OrderShipped{}), event.Arg{
+		Type: "string", Value: "I'm OrderShipped",
 	}).Error())
 
-	s.NoError(facades.Event().Dispatch(&events.OrderCanceled{}, []event.Arg{
-		{Type: "string", Value: "I'm OrderCanceled"},
+	s.NoError(facades.Event().Dispatch(event.Of(&events.OrderCanceled{}), event.Arg{
+		Type: "string", Value: "I'm OrderCanceled",
 	}).Error())
 
 	s.True(waitUntil(3*time.Second, 20*time.Millisecond, func() bool {
@@ -74,7 +74,7 @@ func (s *EventTestSuite) TestDispatchUnregisteredEvent() {
 
 	// Dispatching an event nobody listens to is a silent success: the
 	// deprecated Task's EventListenerNotBind error does not exist for Dispatch.
-	result := facades.Event().Dispatch(eventInstance)
+	result := facades.Event().Dispatch(event.Of(eventInstance))
 
 	s.False(result.Failed())
 	s.NoError(result.Error())
@@ -95,10 +95,10 @@ func (s *EventTestSuite) TestDispatchReturnsEventHandleError() {
 		queueConfig: event.Queue{Enable: false},
 		capture:     capture,
 	}
-	s.NoError(facades.Event().Listen(eventInstance, listenerInstance))
+	s.NoError(facades.Event().Listen(event.On(event.Of(eventInstance), listenerInstance)))
 
-	result := facades.Event().Dispatch(eventInstance, []event.Arg{
-		{Type: "string", Value: "test"},
+	result := facades.Event().Dispatch(event.Of(eventInstance), event.Arg{
+		Type: "string", Value: "test",
 	})
 
 	// The event's Handle error still short-circuits the dispatch, so the
@@ -125,10 +125,10 @@ func (s *EventTestSuite) TestDispatchSyncListenerWithTransformedArgs() {
 		queueConfig: event.Queue{Enable: false},
 		capture:     capture,
 	}
-	s.NoError(facades.Event().Listen(eventInstance, listenerInstance))
+	s.NoError(facades.Event().Listen(event.On(event.Of(eventInstance), listenerInstance)))
 
-	result := facades.Event().Dispatch(eventInstance, []event.Arg{
-		{Type: "string", Value: "goravel"},
+	result := facades.Event().Dispatch(event.Of(eventInstance), event.Arg{
+		Type: "string", Value: "goravel",
 	})
 
 	s.False(result.Failed())
@@ -155,12 +155,12 @@ func (s *EventTestSuite) TestDispatchRunsAllListenersAndCollectsErrors() {
 		queueConfig: event.Queue{Enable: false},
 		capture:     otherCapture,
 	}
-	s.NoError(facades.Event().Listen(eventInstance, failedListener, otherListener))
+	s.NoError(facades.Event().Listen(event.On(event.Of(eventInstance), failedListener, otherListener)))
 
 	// Dispatch runs every listener and aggregates the errors instead of
 	// stopping after the first failure, so both listeners handle the payload.
-	result := facades.Event().Dispatch(eventInstance, []event.Arg{
-		{Type: "string", Value: "should not stop"},
+	result := facades.Event().Dispatch(event.Of(eventInstance), event.Arg{
+		Type: "string", Value: "should not stop",
 	})
 
 	s.True(result.Failed())
@@ -179,10 +179,10 @@ func (s *EventTestSuite) TestDispatchQueuedListenerEventually() {
 		},
 		capture: capture,
 	}
-	s.NoError(facades.Event().Listen(eventInstance, listenerInstance))
+	s.NoError(facades.Event().Listen(event.On(event.Of(eventInstance), listenerInstance)))
 
-	result := facades.Event().Dispatch(eventInstance, []event.Arg{
-		{Type: "string", Value: "queued"},
+	result := facades.Event().Dispatch(event.Of(eventInstance), event.Arg{
+		Type: "string", Value: "queued",
 	})
 
 	s.False(result.Failed())
@@ -204,8 +204,8 @@ func (s *EventTestSuite) TestGetEventsReturnsACopy() {
 		capture:     nil,
 	}
 
-	// Register (deprecated) is the only entry that records the event under its
-	// value, which is what GetEvents returns a defensive copy of.
+	// Register (deprecated) is the only entry that fills GetEvents, because
+	// WithEventListeners and Listen keep their registrations elsewhere.
 	//nolint:staticcheck
 	facades.Event().Register(map[event.Event][]event.Listener{
 		eventInstance: {
@@ -514,14 +514,14 @@ func (s *EventTestSuite) TestCommandMakeListener() {
 func (s *EventTestSuite) TestListenStringEventDeliversNameAndArgs() {
 	eventName := s.uniqueName("order.confirmed")
 	capture := &listenerCapture{}
-	s.NoError(facades.Event().Listen(eventName, &integrationListener{
+	s.NoError(facades.Event().Listen(event.On(event.Name(eventName), &integrationListener{
 		signature:   s.uniqueName("order_confirmed_listener"),
 		queueConfig: event.Queue{Enable: false},
 		capture:     capture,
-	}))
+	})))
 
-	result := facades.Event().Dispatch(eventName, []event.Arg{
-		{Type: "string", Value: "A-1"},
+	result := facades.Event().Dispatch(event.Name(eventName), event.Arg{
+		Type: "string", Value: "A-1",
 	})
 
 	s.False(result.Failed())
@@ -535,14 +535,14 @@ func (s *EventTestSuite) TestListenStringEventDeliversNameAndArgs() {
 func (s *EventTestSuite) TestListenClosureOnStringEvent() {
 	eventName := s.uniqueName("user.created")
 	var received []any
-	s.NoError(facades.Event().Listen(eventName, func(evt any, args ...any) error {
+	s.NoError(facades.Event().Listen(event.OnFunc(event.Name(eventName), func(evt any, args ...any) error {
 		received = append(received, evt, args)
 
 		return nil
-	}))
+	})))
 
-	s.False(facades.Event().Dispatch(eventName, []event.Arg{
-		{Type: "int", Value: 7},
+	s.False(facades.Event().Dispatch(event.Name(eventName), event.Arg{
+		Type: "int", Value: 7,
 	}).Failed())
 
 	s.Equal([]any{eventName, []any{7}}, received)
@@ -553,15 +553,15 @@ func (s *EventTestSuite) TestListenClosureOnStringEvent() {
 func (s *EventTestSuite) TestListenWildcardMatchesPrefix() {
 	prefix := s.uniqueName("shipment")
 	var matched []string
-	s.NoError(facades.Event().Listen(prefix+".*", func(evt any, args ...any) error {
+	s.NoError(facades.Event().Listen(event.OnFunc(event.Name(prefix+".*"), func(evt any, args ...any) error {
 		matched = append(matched, castString(evt))
 
 		return nil
-	}))
+	})))
 
-	s.False(facades.Event().Dispatch(prefix + ".created").Failed())
-	s.False(facades.Event().Dispatch(prefix + ".updated").Failed())
-	s.False(facades.Event().Dispatch(s.uniqueName("invoice")).Failed())
+	s.False(facades.Event().Dispatch(event.Name(prefix + ".created")).Failed())
+	s.False(facades.Event().Dispatch(event.Name(prefix + ".updated")).Failed())
+	s.False(facades.Event().Dispatch(event.Name(s.uniqueName("invoice"))).Failed())
 
 	s.ElementsMatch([]string{prefix + ".created", prefix + ".updated"}, matched)
 }
@@ -572,11 +572,11 @@ func (s *EventTestSuite) TestListenWildcardOrderIsRegistrationOrder() {
 	prefix := s.uniqueName("audit")
 	var order []string
 	register := func(pattern, label string) {
-		s.NoError(facades.Event().Listen(pattern, func(evt any, args ...any) error {
+		s.NoError(facades.Event().Listen(event.OnFunc(event.Name(pattern), func(evt any, args ...any) error {
 			order = append(order, label)
 
 			return nil
-		}))
+		})))
 	}
 
 	suffix := s.uniqueName("created")
@@ -585,69 +585,74 @@ func (s *EventTestSuite) TestListenWildcardOrderIsRegistrationOrder() {
 	register("*."+suffix, "B")
 	register(prefix+".*", "C")
 
-	s.False(facades.Event().Dispatch(prefix + "." + suffix).Failed())
+	s.False(facades.Event().Dispatch(event.Name(prefix + "." + suffix)).Failed())
 
 	s.Equal([]string{"A", "B", "C"}, order)
 }
 
-// TestListenTypedClosureResolvesTheEventFromItsParameter covers the implicit
-// closure-only form.
-func (s *EventTestSuite) TestListenTypedClosureResolvesTheEventFromItsParameter() {
+// TestListenTypedHandlerResolvesTheEventFromItsParameter covers the typed
+// handler form, which takes the event from its parameter type.
+func (s *EventTestSuite) TestListenTypedHandlerResolvesTheEventFromItsParameter() {
 	var received []*listenClosureEvent
-	s.NoError(facades.Event().Listen(func(evt *listenClosureEvent) error {
+	s.NoError(facades.Event().Listen(event.Handle(func(evt *listenClosureEvent) error {
 		received = append(received, evt)
 
 		return nil
-	}))
+	})))
 
 	evt := &listenClosureEvent{}
-	s.False(facades.Event().Dispatch(evt).Failed())
+	s.False(facades.Event().Dispatch(event.Of(evt)).Failed())
 
 	s.Equal([]*listenClosureEvent{evt}, received)
 }
 
-// TestListenTypedClosureRejectsAMismatchedEvent verifies Listen reports the
-// mismatch instead of registering something that could never fire.
-func (s *EventTestSuite) TestListenTypedClosureRejectsAMismatchedEvent() {
-	err := facades.Event().Listen(s.uniqueName("audit"), func(evt *listenClosureEvent) error {
+// TestTypedHandlerRejectsADispatchByName proves a handler built with
+// event.Handle only matches a dispatch that carries the event value.
+func (s *EventTestSuite) TestTypedHandlerRejectsADispatchByName() {
+	s.NoError(facades.Event().Listen(event.Handle(func(evt *typedHandlerMismatchEvent) error {
 		return nil
-	})
+	})))
 
-	s.Error(err)
-	s.ErrorIs(err, frameworkerrors.EventListenerEventMismatch)
+	result := facades.Event().Dispatch(event.Name(eventTypeName(typedHandlerMismatchEvent{})))
+
+	s.True(result.Failed())
+	s.ErrorIs(result.Error(), frameworkerrors.EventListenerTypeMismatch)
 }
 
-// TestListenSliceOfStringEvents registers one listener for many string events.
-func (s *EventTestSuite) TestListenSliceOfStringEvents() {
+// TestListenRegistersTheSameListenerForSeveralEvents proves one listener can
+// serve several names, one registration per name.
+func (s *EventTestSuite) TestListenRegistersTheSameListenerForSeveralEvents() {
 	created := s.uniqueName("account.created")
 	updated := s.uniqueName("account.updated")
 	capture := &listenerCapture{}
-	s.NoError(facades.Event().Listen([]string{created, updated}, &integrationListener{
+	accountAudit := &integrationListener{
 		signature:   s.uniqueName("account_audit_listener"),
 		queueConfig: event.Queue{Enable: false},
 		capture:     capture,
-	}))
+	}
+	s.NoError(facades.Event().Listen(event.On(event.Name(created), accountAudit)))
+	s.NoError(facades.Event().Listen(event.On(event.Name(updated), accountAudit)))
 
-	s.False(facades.Event().Dispatch(created).Failed())
-	s.False(facades.Event().Dispatch(updated).Failed())
+	s.False(facades.Event().Dispatch(event.Name(created)).Failed())
+	s.False(facades.Event().Dispatch(event.Name(updated)).Failed())
 
 	s.ElementsMatch([]string{created, updated}, capture.EventNames())
 }
 
-// TestListenSliceOfEventValues covers []event.Event registrations.
-func (s *EventTestSuite) TestListenSliceOfEventValues() {
+// TestListenRegistersTheSameListenerForSeveralEventValues covers one listener
+// pointer registered on 2 event values.
+func (s *EventTestSuite) TestListenRegistersTheSameListenerForSeveralEventValues() {
 	capture := &listenerCapture{}
-	s.NoError(facades.Event().Listen(
-		[]event.Event{&listenSliceEventA{}, &listenSliceEventB{}},
-		&integrationListener{
-			signature:   s.uniqueName("slice_event_listener"),
-			queueConfig: event.Queue{Enable: false},
-			capture:     capture,
-		},
-	))
+	sliceEvent := &integrationListener{
+		signature:   s.uniqueName("slice_event_listener"),
+		queueConfig: event.Queue{Enable: false},
+		capture:     capture,
+	}
+	s.NoError(facades.Event().Listen(event.On(event.Of(&listenSliceEventA{}), sliceEvent)))
+	s.NoError(facades.Event().Listen(event.On(event.Of(&listenSliceEventB{}), sliceEvent)))
 
-	s.False(facades.Event().Dispatch(&listenSliceEventA{}).Failed())
-	s.False(facades.Event().Dispatch(&listenSliceEventB{}).Failed())
+	s.False(facades.Event().Dispatch(event.Of(&listenSliceEventA{})).Failed())
+	s.False(facades.Event().Dispatch(event.Of(&listenSliceEventB{})).Failed())
 
 	s.ElementsMatch([]string{eventTypeName(listenSliceEventA{}), eventTypeName(listenSliceEventB{})}, capture.EventNames())
 }
@@ -656,40 +661,45 @@ func (s *EventTestSuite) TestListenSliceOfEventValues() {
 // declared error through the facade.
 func (s *EventTestSuite) TestListenRejectsInvalidRegistrations() {
 	tests := []struct {
-		name   string
-		events any
-		listen any
-		expect error
+		name         string
+		registration event.Registration
+		expect       error
 	}{
 		{
-			name:   "nil listener",
-			events: s.uniqueName("nil_listener"),
-			listen: nil,
-			expect: frameworkerrors.EventInvalidListener,
+			name:         "empty target",
+			registration: event.OnFunc(event.Target{}, func(evt any, args ...any) error { return nil }),
+			expect:       frameworkerrors.EventTargetEmpty,
 		},
 		{
-			name:   "value listener",
-			events: s.uniqueName("value_listener"),
-			listen: valueListener{},
-			expect: frameworkerrors.EventListenerNotPointer,
+			name:         "empty registration",
+			registration: event.Registration{},
+			expect:       frameworkerrors.EventTargetEmpty,
 		},
 		{
-			name:   "empty signature",
-			events: s.uniqueName("empty_signature"),
-			listen: &integrationListener{},
-			expect: frameworkerrors.EventListenerEmptySignature,
+			name:         "no listeners",
+			registration: event.Registration{Target: event.Name(s.uniqueName("no_listeners"))},
+			expect:       frameworkerrors.EventRegistrationNoListeners,
 		},
 		{
-			name:   "invalid event",
-			events: 123,
-			listen: func(evt any, args ...any) error { return nil },
-			expect: frameworkerrors.EventInvalidEvent,
+			name:         "nil listener",
+			registration: event.On(event.Name(s.uniqueName("nil_listener")), nil),
+			expect:       frameworkerrors.EventInvalidListener,
+		},
+		{
+			name:         "value listener",
+			registration: event.On(event.Name(s.uniqueName("value_listener")), valueListener{}),
+			expect:       frameworkerrors.EventListenerNotPointer,
+		},
+		{
+			name:         "empty signature",
+			registration: event.On(event.Name(s.uniqueName("empty_signature")), &integrationListener{}),
+			expect:       frameworkerrors.EventListenerEmptySignature,
 		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			s.ErrorIs(facades.Event().Listen(tt.events, tt.listen), tt.expect)
+			s.ErrorIs(facades.Event().Listen(tt.registration), tt.expect)
 		})
 	}
 }
@@ -699,12 +709,12 @@ func (s *EventTestSuite) TestDispatchCollectsEveryListenerError() {
 	eventName := s.uniqueName("payment")
 	errA := errors.New("payment a failed")
 	errB := errors.New("payment b failed")
-	s.NoError(facades.Event().Listen(eventName,
+	s.NoError(facades.Event().Listen(event.On(event.Name(eventName),
 		&integrationListener{signature: s.uniqueName("payment_a"), handleErr: errA},
 		&integrationListener{signature: s.uniqueName("payment_b"), handleErr: errB},
-	))
+	)))
 
-	result := facades.Event().Dispatch(eventName)
+	result := facades.Event().Dispatch(event.Name(eventName))
 
 	s.True(result.Failed())
 	s.ErrorIs(result.Error(), errA)
@@ -712,21 +722,23 @@ func (s *EventTestSuite) TestDispatchCollectsEveryListenerError() {
 	s.Len(result.Errors(), 2)
 }
 
-// TestDispatchRejectsMoreThanOnePayload covers the payload-validation path.
-func (s *EventTestSuite) TestDispatchRejectsMoreThanOnePayload() {
-	eventName := s.uniqueName("invoice")
-	payload := []event.Arg{{Type: "string", Value: "x"}}
+// TestDispatchDeliversEveryPayloadArg covers the variadic payload: every
+// event.Arg reaches the listener, in order.
+func (s *EventTestSuite) TestDispatchDeliversEveryPayloadArg() {
+	name := s.uniqueName("invoice.multi")
+	capture := &listenerCapture{}
+	s.NoError(facades.Event().Listen(event.On(event.Name(name), &integrationListener{
+		signature: s.uniqueName("multi_arg_listener"),
+		capture:   capture,
+	})))
 
-	result := facades.Event().Dispatch(eventName, payload, payload)
-
-	s.Require().True(result.Failed())
-	// Compare the formatted errors: Result.Error() joins the collected errors
-	// and Goravel's errorString.Is matches on the format text alone, so ErrorIs
-	// would not pin the event name or the payload count.
-	s.Equal(
-		frameworkerrors.EventTooManyPayloads.Args(eventName, 2).Error(),
-		result.Error().Error(),
+	result := facades.Event().Dispatch(event.Name(name),
+		event.Arg{Type: "string", Value: "x"},
+		event.Arg{Type: "int", Value: 2},
 	)
+
+	s.False(result.Failed())
+	s.Equal([][]any{{"x", 2}}, capture.Handled())
 }
 
 // TestDispatchWithoutListenersSkipsEventHandle proves an unbound event does not
@@ -738,7 +750,7 @@ func (s *EventTestSuite) TestDispatchWithoutListenersSkipsEventHandle() {
 		},
 	}}
 
-	result := facades.Event().Dispatch(evt)
+	result := facades.Event().Dispatch(event.Of(evt))
 
 	s.False(result.Failed())
 	s.Empty(result.Errors())
@@ -750,12 +762,12 @@ func (s *EventTestSuite) TestDispatchWithoutListenersSkipsEventHandle() {
 func (s *EventTestSuite) TestDispatchRecoversFromAPanickingListener() {
 	eventName := s.uniqueName("panic.listener")
 	capture := &listenerCapture{}
-	s.NoError(facades.Event().Listen(eventName,
+	s.NoError(facades.Event().Listen(event.On(event.Name(eventName),
 		&panickingListener{signature: s.uniqueName("panicking_listener")},
 		&integrationListener{signature: s.uniqueName("surviving_listener"), capture: capture},
-	))
+	)))
 
-	result := facades.Event().Dispatch(eventName)
+	result := facades.Event().Dispatch(event.Name(eventName))
 
 	s.True(result.Failed())
 	s.ErrorIs(result.Error(), frameworkerrors.EventListenerPanic)
@@ -769,12 +781,12 @@ func (s *EventTestSuite) TestDispatchRecoversFromAPanickingEvent() {
 	evt := &panickingEvent{integrationEvent: integrationEvent{
 		handle: func(args []event.Arg) ([]event.Arg, error) { panic("event boom") },
 	}}
-	s.NoError(facades.Event().Listen(evt, &integrationListener{
+	s.NoError(facades.Event().Listen(event.On(event.Of(evt), &integrationListener{
 		signature: s.uniqueName("panicking_event_listener"),
 		capture:   capture,
-	}))
+	})))
 
-	result := facades.Event().Dispatch(evt)
+	result := facades.Event().Dispatch(event.Of(evt))
 
 	s.True(result.Failed())
 	s.ErrorIs(result.Error(), frameworkerrors.EventHandlePanic)
@@ -788,14 +800,14 @@ func (s *EventTestSuite) TestDispatchRecoversFromAPanickingEvent() {
 func (s *EventTestSuite) TestDispatchQueuedListenerReceivesEventNameFirst() {
 	eventName := s.uniqueName("queued.event")
 	capture := &listenerCapture{}
-	s.NoError(facades.Event().Listen(eventName, &integrationListener{
+	s.NoError(facades.Event().Listen(event.On(event.Name(eventName), &integrationListener{
 		signature:   s.uniqueName("queued_listener"),
 		queueConfig: event.Queue{Enable: true, Connection: "database"},
 		capture:     capture,
-	}))
+	})))
 
-	result := facades.Event().Dispatch(eventName, []event.Arg{
-		{Type: "string", Value: "payload"},
+	result := facades.Event().Dispatch(event.Name(eventName), event.Arg{
+		Type: "string", Value: "payload",
 	})
 
 	s.False(result.Failed())
@@ -812,10 +824,10 @@ func (s *EventTestSuite) TestDispatchQueuedListenerReceivesEventNameFirst() {
 func (s *EventTestSuite) TestConcurrentDispatch() {
 	eventName := s.uniqueName("concurrent")
 	capture := &listenerCapture{}
-	s.NoError(facades.Event().Listen(eventName, &integrationListener{
+	s.NoError(facades.Event().Listen(event.On(event.Name(eventName), &integrationListener{
 		signature: s.uniqueName("concurrent_listener"),
 		capture:   capture,
-	}))
+	})))
 
 	const dispatches = 20
 	eventInstance := facades.Event()
@@ -825,7 +837,7 @@ func (s *EventTestSuite) TestConcurrentDispatch() {
 		go func() {
 			defer wg.Done()
 
-			eventInstance.Dispatch(eventName)
+			eventInstance.Dispatch(event.Name(eventName))
 		}()
 	}
 	wg.Wait()
@@ -848,8 +860,8 @@ func (s *EventTestSuite) TestDispatchReachesListenersRegisteredThroughRegister()
 		eventInstance: {listenerInstance},
 	})
 
-	result := facades.Event().Dispatch(eventInstance, []event.Arg{
-		{Type: "string", Value: "goravel"},
+	result := facades.Event().Dispatch(event.Of(eventInstance), event.Arg{
+		Type: "string", Value: "goravel",
 	})
 
 	s.False(result.Failed())
@@ -863,10 +875,10 @@ func (s *EventTestSuite) TestListenAndRegisterCoexistOnTheSameEvent() {
 	listenCapture := &listenerCapture{}
 	registerCapture := &listenerCapture{}
 
-	s.NoError(facades.Event().Listen(eventInstance, &integrationListener{
+	s.NoError(facades.Event().Listen(event.On(event.Of(eventInstance), &integrationListener{
 		signature: s.uniqueName("listen_listener"),
 		capture:   listenCapture,
-	}))
+	})))
 
 	legacy := &integrationListener{
 		signature: s.uniqueName("register_listener"),
@@ -882,7 +894,7 @@ func (s *EventTestSuite) TestListenAndRegisterCoexistOnTheSameEvent() {
 		})
 	}
 
-	result := facades.Event().Dispatch(eventInstance)
+	result := facades.Event().Dispatch(event.Of(eventInstance))
 
 	s.False(result.Failed())
 	s.Len(listenCapture.Handled(), 1)
@@ -894,10 +906,10 @@ func (s *EventTestSuite) TestListenAndRegisterCoexistOnTheSameEvent() {
 func (s *EventTestSuite) TestJobReachesListenersRegisteredThroughListen() {
 	eventInstance := &jobListenReachedEvent{}
 	capture := &listenerCapture{}
-	s.NoError(facades.Event().Listen(eventInstance, &integrationListener{
+	s.NoError(facades.Event().Listen(event.On(event.Of(eventInstance), &integrationListener{
 		signature: s.uniqueName("job_listen_listener"),
 		capture:   capture,
-	}))
+	})))
 
 	//nolint:staticcheck
 	s.NoError(facades.Event().Job(eventInstance, []event.Arg{
@@ -912,10 +924,10 @@ func (s *EventTestSuite) TestJobReachesListenersRegisteredThroughListen() {
 // so the test stays independent of the package import path.
 func (s *EventTestSuite) TestJobReachesWildcardListeners() {
 	capture := &listenerCapture{}
-	s.NoError(facades.Event().Listen("*jobWildcardEvent", &integrationListener{
+	s.NoError(facades.Event().Listen(event.On(event.Name("*jobWildcardEvent"), &integrationListener{
 		signature: s.uniqueName("job_wildcard_listener"),
 		capture:   capture,
-	}))
+	})))
 
 	//nolint:staticcheck
 	s.NoError(facades.Event().Job(&jobWildcardEvent{}, nil).Dispatch())
@@ -960,8 +972,8 @@ func (s *EventTestSuite) TestDispatchQueuesAListenerRegisteredThroughRegister() 
 		eventInstance: {listenerInstance},
 	})
 
-	result := facades.Event().Dispatch(eventInstance, []event.Arg{
-		{Type: "string", Value: "goravel"},
+	result := facades.Event().Dispatch(event.Of(eventInstance), event.Arg{
+		Type: "string", Value: "goravel",
 	})
 
 	s.False(result.Failed())
@@ -977,14 +989,14 @@ func (s *EventTestSuite) TestDispatchQueuesAListenerRegisteredThroughRegister() 
 func (s *EventTestSuite) TestDispatchQueuesAWildcardListenerWithTheMatchedName() {
 	prefix := s.uniqueName("queued.wildcard")
 	capture := &listenerCapture{}
-	s.NoError(facades.Event().Listen(prefix+".*", &integrationListener{
+	s.NoError(facades.Event().Listen(event.On(event.Name(prefix+".*"), &integrationListener{
 		signature:   s.uniqueName("queued_wildcard_listener"),
 		queueConfig: event.Queue{Enable: true, Connection: "database"},
 		capture:     capture,
-	}))
+	})))
 
 	matched := prefix + ".created"
-	s.False(facades.Event().Dispatch(matched).Failed())
+	s.False(facades.Event().Dispatch(event.Name(matched)).Failed())
 
 	s.True(waitUntil(5*time.Second, 20*time.Millisecond, func() bool {
 		return len(capture.Handled()) == 1
@@ -995,8 +1007,8 @@ func (s *EventTestSuite) TestDispatchQueuesAWildcardListenerWithTheMatchedName()
 func (s *EventTestSuite) TestFakeRecordsInsteadOfCallingTheListener() {
 	fake := facades.Event().Fake()
 
-	result := facades.Event().Dispatch(events.NewOrderShipped(), []event.Arg{
-		{Type: "string", Value: "A-1"},
+	result := facades.Event().Dispatch(event.Of(events.NewOrderShipped()), event.Arg{
+		Type: "string", Value: "A-1",
 	})
 
 	s.False(result.Failed())
@@ -1004,20 +1016,21 @@ func (s *EventTestSuite) TestFakeRecordsInsteadOfCallingTheListener() {
 	// record here means the fake stopped the dispatch before the listeners.
 	s.Empty(listeners.TestResultOfSendShipmentNotification)
 
-	s.True(fake.AssertDispatched(&events.OrderShipped{}))
-	s.True(fake.AssertDispatched((*events.OrderShipped)(nil), func(dispatched event.Dispatched) bool {
+	s.True(fake.AssertDispatched(event.Of(&events.OrderShipped{})))
+	s.True(fake.AssertDispatched(event.Of((*events.OrderShipped)(nil)), func(dispatched event.Dispatched) bool {
 		return dispatched.HasArg("A-1")
 	}))
-	s.False(fake.AssertDispatched(&events.OrderShipped{}, func(dispatched event.Dispatched) bool {
+	s.False(fake.AssertDispatched(event.Of(&events.OrderShipped{}), func(dispatched event.Dispatched) bool {
 		return dispatched.HasArg("B-2")
 	}))
-	s.True(fake.AssertDispatchedTimes(&events.OrderShipped{}, 1))
-	s.False(fake.AssertDispatchedTimes(&events.OrderShipped{}, 0))
-	s.True(fake.AssertNotDispatched(&events.OrderCanceled{}))
+	s.True(fake.AssertDispatchedTimes(event.Of(&events.OrderShipped{}), 1))
+	s.False(fake.AssertDispatchedTimes(event.Of(&events.OrderShipped{}), 0))
+	s.True(fake.AssertNotDispatched(event.Of(&events.OrderCanceled{})))
 	s.False(fake.AssertNothingDispatched())
 
-	dispatched := fake.Dispatched(&events.OrderShipped{})
+	dispatched := fake.Dispatched(event.Of(&events.OrderShipped{}))
 	s.Require().Len(dispatched, 1)
+	s.Equal(event.Of(&events.OrderShipped{}), dispatched[0].Target())
 	s.Equal(eventTypeName(events.OrderShipped{}), dispatched[0].Name())
 	s.Equal([]event.Arg{{Type: "string", Value: "A-1"}}, dispatched[0].Args())
 	s.Equal("A-1", dispatched[0].Arg(0))
@@ -1028,55 +1041,56 @@ func (s *EventTestSuite) TestFakeRecordsEventsWithoutListeners() {
 	fake := facades.Event().Fake()
 	name := s.uniqueName("fake.started")
 
-	s.False(facades.Event().Dispatch(name).Failed())
+	s.False(facades.Event().Dispatch(event.Name(name)).Failed())
 
-	s.True(fake.AssertDispatched(name))
-	s.True(fake.AssertDispatchedTimes(name, 1))
+	s.True(fake.AssertDispatched(event.Name(name)))
+	s.True(fake.AssertDispatchedTimes(event.Name(name), 1))
 }
 
 func (s *EventTestSuite) TestFakeOnlyTheGivenEvents() {
-	fake := facades.Event().Fake(&events.OrderShipped{})
+	fake := facades.Event().Fake(event.Of(&events.OrderShipped{}))
 
-	s.False(facades.Event().Dispatch(events.NewOrderShipped(), []event.Arg{
-		{Type: "string", Value: "shipped"},
+	s.False(facades.Event().Dispatch(event.Of(events.NewOrderShipped()), event.Arg{
+		Type: "string", Value: "shipped",
 	}).Failed())
 	// OrderCanceled is not faked, so its listener still runs. It runs on the
 	// queue worker on a non-sync connection, hence the wait.
-	s.False(facades.Event().Dispatch(events.NewOrderCanceled(), []event.Arg{
-		{Type: "string", Value: "canceled"},
+	s.False(facades.Event().Dispatch(event.Of(events.NewOrderCanceled()), event.Arg{
+		Type: "string", Value: "canceled",
 	}).Failed())
 
 	s.True(waitUntil(5*time.Second, 20*time.Millisecond, func() bool {
 		return len(listeners.TestResultOfSendShipmentNotification) == 1
 	}))
 	s.Equal([]string{"canceled"}, listeners.TestResultOfSendShipmentNotification)
-	s.True(fake.AssertDispatched(&events.OrderShipped{}))
-	s.True(fake.AssertNotDispatched(&events.OrderCanceled{}))
+	s.True(fake.AssertDispatched(event.Of(&events.OrderShipped{})))
+	s.True(fake.AssertNotDispatched(event.Of(&events.OrderCanceled{})))
 }
 
 func (s *EventTestSuite) TestFakeWildcardMatchesTheEventName() {
 	pattern := reflect.TypeOf(events.OrderShipped{}).PkgPath() + ".*"
-	fake := facades.Event().Fake(pattern)
+	fake := facades.Event().Fake(event.Name(pattern))
 
-	s.False(facades.Event().Dispatch(events.NewOrderShipped()).Failed())
-	s.False(facades.Event().Dispatch(events.NewOrderCanceled()).Failed())
+	s.False(facades.Event().Dispatch(event.Of(events.NewOrderShipped())).Failed())
+	s.False(facades.Event().Dispatch(event.Of(events.NewOrderCanceled())).Failed())
 
 	s.Empty(listeners.TestResultOfSendShipmentNotification)
-	s.Len(fake.Dispatched(pattern), 2)
-	s.True(fake.AssertDispatchedTimes(pattern, 2))
-	s.True(fake.AssertDispatchedTimes("*", 2))
+	s.Len(fake.Dispatched(event.Name(pattern)), 2)
+	s.True(fake.AssertDispatchedTimes(event.Name(pattern), 2))
+	s.True(fake.AssertDispatchedTimes(event.Name("*"), 2))
 }
 
 func (s *EventTestSuite) TestFakeAssertListening() {
 	fake := facades.Event().Fake()
 
-	// The bootstrapped WithEvents registration mirrors into Listen, so
-	// AssertListening sees it without any dispatch.
-	s.True(fake.AssertListening(&events.OrderShipped{}, "send_shipment_notification"))
-	s.True(fake.AssertListening((*events.OrderShipped)(nil), listeners.NewSendShipmentNotification()))
-	s.True(fake.AssertListening(&events.OrderCanceled{}, "send_shipment_notification"))
-	s.False(fake.AssertListening(&events.OrderShipped{}, "unknown_listener"))
-	s.False(fake.AssertListening(&events.OrderShipped{}, (*listeners.SendShipmentNotification)(nil)))
+	// WithEventListeners registers through Listen, so AssertListening sees the
+	// bootstrapped registrations without any dispatch.
+	s.True(fake.AssertListeningSignature(event.Of(&events.OrderShipped{}), "send_shipment_notification"))
+	s.True(fake.AssertListening(event.Of((*events.OrderShipped)(nil)), listeners.NewSendShipmentNotification()))
+	s.True(fake.AssertListeningSignature(event.Name(eventTypeName(events.OrderShipped{})), "send_shipment_notification"))
+	s.True(fake.AssertListeningSignature(event.Of(&events.OrderCanceled{}), "send_shipment_notification"))
+	s.False(fake.AssertListeningSignature(event.Of(&events.OrderShipped{}), "unknown_listener"))
+	s.False(fake.AssertListening(event.Of(&events.OrderShipped{}), (*listeners.SendShipmentNotification)(nil)))
 }
 
 func (s *EventTestSuite) TestFakeStopsAQueuedListenerFromBeingPushed() {
@@ -1084,19 +1098,19 @@ func (s *EventTestSuite) TestFakeStopsAQueuedListenerFromBeingPushed() {
 	queueFake := facades.Queue().Fake()
 	defer queueFake.Reset()
 
-	s.False(facades.Event().Dispatch(events.NewOrderShipped(), []event.Arg{
-		{Type: "string", Value: "queued"},
+	s.False(facades.Event().Dispatch(event.Of(events.NewOrderShipped()), event.Arg{
+		Type: "string", Value: "queued",
 	}).Failed())
 
-	s.True(eventFake.AssertDispatched(&events.OrderShipped{}))
+	s.True(eventFake.AssertDispatched(event.Of(&events.OrderShipped{})))
 	s.True(queueFake.AssertNothingPushed())
 	s.Empty(listeners.TestResultOfSendShipmentNotification)
 }
 
 func (s *EventTestSuite) TestFakeResetRestoresDispatch() {
 	fake := facades.Event().Fake()
-	s.False(facades.Event().Dispatch(events.NewOrderShipped(), []event.Arg{
-		{Type: "string", Value: "first"},
+	s.False(facades.Event().Dispatch(event.Of(events.NewOrderShipped()), event.Arg{
+		Type: "string", Value: "first",
 	}).Failed())
 	s.Empty(listeners.TestResultOfSendShipmentNotification)
 
@@ -1104,8 +1118,8 @@ func (s *EventTestSuite) TestFakeResetRestoresDispatch() {
 
 	s.True(fake.AssertNothingDispatched())
 
-	s.False(facades.Event().Dispatch(events.NewOrderShipped(), []event.Arg{
-		{Type: "string", Value: "second"},
+	s.False(facades.Event().Dispatch(event.Of(events.NewOrderShipped()), event.Arg{
+		Type: "string", Value: "second",
 	}).Failed())
 
 	s.True(waitUntil(5*time.Second, 20*time.Millisecond, func() bool {
@@ -1162,9 +1176,8 @@ type dispatchQueuedListenerEvent struct {
 
 // getEventsEvent is the payload of TestGetEventsReturnsACopy. Register keys the
 // deprecated events registry by the event value, so this dedicated type keeps
-// the GetEvents copy assertions clear of the bootstrapped OrderShipped and
-// OrderCanceled entries as well as the integrationEvent registrations of the
-// other deprecated tests.
+// the GetEvents copy assertions clear of the integrationEvent registrations of
+// the other deprecated tests.
 type getEventsEvent struct {
 	integrationEvent
 }
@@ -1194,6 +1207,8 @@ func (valueListener) Handle(eventName string, args ...any) error { return nil }
 
 // Dedicated event types give each test its own event name, since Listen appends.
 type listenClosureEvent struct{ integrationEvent }
+
+type typedHandlerMismatchEvent struct{ integrationEvent }
 
 type listenSliceEventA struct{ integrationEvent }
 
