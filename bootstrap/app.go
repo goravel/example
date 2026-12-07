@@ -5,7 +5,6 @@ import (
 
 	"github.com/goravel/framework/auth"
 	"github.com/goravel/framework/contracts/database/schema"
-	"github.com/goravel/framework/contracts/event"
 	contractsfoundation "github.com/goravel/framework/contracts/foundation"
 	"github.com/goravel/framework/contracts/foundation/configuration"
 	"github.com/goravel/framework/contracts/http"
@@ -19,10 +18,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/stats"
 
-	"goravel/app/events"
 	"goravel/app/facades"
 	"goravel/app/grpc/interceptors"
-	"goravel/app/listeners"
 	"goravel/app/models"
 	"goravel/config"
 	"goravel/packages/viewtest"
@@ -52,16 +49,7 @@ func Boot() contractsfoundation.Application {
 			routes.Grpc()
 			routes.Graphql()
 		}).
-		WithEvents(func() map[event.Event][]event.Listener {
-			return map[event.Event][]event.Listener{
-				events.NewOrderShipped(): {
-					listeners.NewSendShipmentNotification(),
-				},
-				events.NewOrderCanceled(): {
-					listeners.NewSendShipmentNotification(),
-				},
-			}
-		}).
+		WithEventListeners(EventListeners).
 		WithCommands(Commands).
 		WithCommandsFilter(CommandsFilter).
 		WithCommandHooks(CommandHooks).
