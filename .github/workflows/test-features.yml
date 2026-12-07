@@ -12,6 +12,8 @@ env:
   MAIL_FROM_NAME: ${{ secrets.MAIL_FROM_NAME }}
   MAIL_TO: ${{ secrets.MAIL_TO }}
   SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+  # CI runs no OTLP collector; a live local collector flushes well under 1s.
+  OTEL_SHUTDOWN_TIMEOUT: 1s
 jobs:
   ubuntu:
     strategy:

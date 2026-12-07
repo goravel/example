@@ -18,6 +18,8 @@ env:
   MINIO_ACCESS_KEY_ID: ${{ secrets.MINIO_ACCESS_KEY_ID }}
   MINIO_ACCESS_KEY_SECRET: ${{ secrets.MINIO_ACCESS_KEY_SECRET }}
   MINIO_BUCKET: ${{ secrets.MINIO_BUCKET }}
+  # CI runs no OTLP collector; a live local collector flushes well under 1s.
+  OTEL_SHUTDOWN_TIMEOUT: 1s
 jobs:
   test:
     strategy:
