@@ -606,9 +606,9 @@ func (s *EventTestSuite) TestListenTypedHandlerResolvesTheEventFromItsParameter(
 	s.Equal([]*listenClosureEvent{evt}, received)
 }
 
-// TestListenTypedHandlerRejectsADispatchByName proves a handler built with
+// TestTypedHandlerRejectsADispatchByName proves a handler built with
 // event.Handle only matches a dispatch that carries the event value.
-func (s *EventTestSuite) TestListenTypedHandlerRejectsADispatchByName() {
+func (s *EventTestSuite) TestTypedHandlerRejectsADispatchByName() {
 	s.NoError(facades.Event().Listen(event.Handle(func(evt *typedHandlerMismatchEvent) error {
 		return nil
 	})))
