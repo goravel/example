@@ -51,8 +51,10 @@ func (s *TelemetryTestSuite) SetupSuite() {
 }
 
 func (s *TelemetryTestSuite) TestTraces() {
+	// otelhttp v0.73 names the client span after the method alone, so the quotes
+	// keep "GET" apart from "GET /telemetry".
 	telemetry.AwaitTraces(s.T(), plainServiceName,
-		"GET /telemetry", "HTTP GET", "user.UserService/GetUser", "GET /grpc/user",
+		"GET /telemetry", `"operationName":"GET"`, "user.UserService/GetUser", "GET /grpc/user",
 		"users.process", "users.consume", "SELECT users")
 }
 
