@@ -185,3 +185,32 @@ func (s *ConsoleTestSuite) TestCommandsFilterInProductionEnv() {
 	s.NoError(err)
 	s.Contains(output, "Command 'test:console-single' is not defined.", "test:console-single should be excluded in production")
 }
+
+func (s *ConsoleTestSuite) TestCommandMakeControllerMultipleNames() {
+	first := "MultiNameFirstController"
+	second := "MultiNameSecondController"
+	firstPath := path.App("http", "controllers", "multi_name_first_controller.go")
+	secondPath := path.App("http", "controllers", "multi_name_second_controller.go")
+
+	s.NoError(file.Remove(firstPath))
+	s.NoError(file.Remove(secondPath))
+	s.T().Cleanup(func() {
+		s.NoError(file.Remove(firstPath))
+		s.NoError(file.Remove(secondPath))
+	})
+
+	s.NoError(facades.Artisan().Call("--no-ansi make:controller " + first + " " + second))
+	s.True(file.Exists(firstPath))
+	s.True(file.Exists(secondPath))
+	s.True(file.Contains(firstPath, "type "+first+" struct {"))
+	s.True(file.Contains(secondPath, "type "+second+" struct {"))
+
+	// A taken name is reported but must not stop the name after it.
+	s.NoError(file.Remove(secondPath))
+
+	output, err := s.CaptureArtisanOutput("--no-ansi make:controller " + first + " " + second)
+	s.NoError(err)
+	s.Contains(output, "already exists")
+	s.True(file.Exists(secondPath))
+	s.True(file.Contains(secondPath, "type "+second+" struct {"))
+}
