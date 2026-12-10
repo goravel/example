@@ -4,11 +4,15 @@ import (
 	"context"
 	"testing"
 
+	contractevent "github.com/goravel/framework/contracts/event"
 	"github.com/goravel/framework/contracts/mail"
 	"github.com/goravel/framework/filesystem"
+	mocksevent "github.com/goravel/framework/mocks/event"
 	"github.com/goravel/framework/testing/mock"
 	testifymock "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
+
+	"goravel/app/events"
 )
 
 type MockExamplesTestSuite struct {
@@ -82,9 +86,13 @@ func (s *MockExamplesTestSuite) TestCrypt() {
 func (s *MockExamplesTestSuite) TestEvent() {
 	mockFactory := mock.Factory()
 	mockEvent := mockFactory.Event()
-	mockTask := mockFactory.EventTask()
-	mockEvent.EXPECT().Job(testifymock.Anything, testifymock.Anything).Return(mockTask).Once()
-	mockTask.EXPECT().Dispatch().Return(nil).Once()
+	mockResult := &mocksevent.Result{}
+	mockEvent.EXPECT().Dispatch(
+		contractevent.Of(&events.OrderShipped{}),
+		contractevent.Arg{Type: "string", Value: "test"},
+		contractevent.Arg{Type: "int", Value: 1234},
+	).Return(mockResult).Once()
+	mockResult.EXPECT().Error().Return(nil).Once()
 
 	s.Nil(Event())
 }

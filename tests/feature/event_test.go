@@ -3,7 +3,6 @@ package feature
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -36,27 +35,24 @@ func TestEventTestSuite(t *testing.T) {
 func (s *EventTestSuite) SetupTest() {
 	listeners.TestResultOfSendShipmentNotification = nil
 
-	// Snapshot the event registry so any events registered during this test
-	// can be removed in cleanup, preventing cross-test pollution.
-	snapshot := maps.Clone(facades.Event().GetEvents())
-	s.T().Cleanup(func() {
-		registry := facades.Event().GetEvents()
-		for k := range registry {
-			if _, ok := snapshot[k]; !ok {
-				delete(registry, k)
-			}
-		}
-	})
+	// The Event binding is a singleton, so a fake left on by the test before
+	// would record the next dispatch instead of calling its listeners.
+	facades.Event().Fake().Reset()
+}
+
+// TearDownTest leaves the fake off for the rest of the process.
+func (s *EventTestSuite) TearDownTest() {
+	facades.Event().Fake().Reset()
 }
 
 func (s *EventTestSuite) TestDispatchBootstrappedEvents() {
-	s.NoError(facades.Event().Job(&events.OrderShipped{}, []event.Arg{
-		{Type: "string", Value: "I'm OrderShipped"},
-	}).Dispatch())
+	s.NoError(facades.Event().Dispatch(event.Of(&events.OrderShipped{}), event.Arg{
+		Type: "string", Value: "I'm OrderShipped",
+	}).Error())
 
-	s.NoError(facades.Event().Job(&events.OrderCanceled{}, []event.Arg{
-		{Type: "string", Value: "I'm OrderCanceled"},
-	}).Dispatch())
+	s.NoError(facades.Event().Dispatch(event.Of(&events.OrderCanceled{}), event.Arg{
+		Type: "string", Value: "I'm OrderCanceled",
+	}).Error())
 
 	s.True(waitUntil(3*time.Second, 20*time.Millisecond, func() bool {
 		return len(listeners.TestResultOfSendShipmentNotification) == 2
@@ -69,12 +65,21 @@ func (s *EventTestSuite) TestDispatchBootstrappedEvents() {
 }
 
 func (s *EventTestSuite) TestDispatchUnregisteredEvent() {
-	eventInstance := &integrationEvent{
-		handle: func(args []event.Arg) ([]event.Arg, error) {
-			return args, nil
-		},
-	}
+	eventInstance := &unregisteredIntegrationEvent{}
 
+	// Dispatching an event nobody listens to is a silent success: the
+	// deprecated Task's EventListenerNotBind error does not exist for Dispatch.
+	result := facades.Event().Dispatch(event.Of(eventInstance))
+
+	s.False(result.Failed())
+	s.NoError(result.Error())
+}
+
+func (s *EventTestSuite) TestJobDispatchUnregisteredEvent() {
+	eventInstance := &unregisteredIntegrationEvent{}
+
+	// The deprecated Task keeps requiring a bound listener, unlike Dispatch.
+	//nolint:staticcheck
 	err := facades.Event().Job(eventInstance, nil).Dispatch()
 
 	s.Equal(frameworkerrors.EventListenerNotBind.Args(eventInstance), err)
@@ -82,9 +87,11 @@ func (s *EventTestSuite) TestDispatchUnregisteredEvent() {
 
 func (s *EventTestSuite) TestDispatchReturnsEventHandleError() {
 	expectedErr := errors.New("event handle error")
-	eventInstance := &integrationEvent{
-		handle: func(args []event.Arg) ([]event.Arg, error) {
-			return nil, expectedErr
+	eventInstance := &dispatchHandleErrorEvent{
+		integrationEvent: integrationEvent{
+			handle: func(args []event.Arg) ([]event.Arg, error) {
+				return nil, expectedErr
+			},
 		},
 	}
 	capture := &listenerCapture{}
@@ -93,27 +100,28 @@ func (s *EventTestSuite) TestDispatchReturnsEventHandleError() {
 		queueConfig: event.Queue{Enable: false},
 		capture:     capture,
 	}
-	facades.Event().Register(map[event.Event][]event.Listener{
-		eventInstance: {
-			listenerInstance,
-		},
+	s.NoError(facades.Event().Listen(event.On(event.Of(eventInstance), listenerInstance)))
+
+	result := facades.Event().Dispatch(event.Of(eventInstance), event.Arg{
+		Type: "string", Value: "test",
 	})
 
-	err := facades.Event().Job(eventInstance, []event.Arg{
-		{Type: "string", Value: "test"},
-	}).Dispatch()
-
-	s.Equal(expectedErr, err)
+	// The event's Handle error short-circuits the dispatch, so the registered
+	// listener must not run.
+	s.True(result.Failed())
+	s.ErrorIs(result.Error(), expectedErr)
 	s.Empty(capture.Handled())
 }
 
 func (s *EventTestSuite) TestDispatchSyncListenerWithTransformedArgs() {
-	eventInstance := &integrationEvent{
-		handle: func(args []event.Arg) ([]event.Arg, error) {
-			return []event.Arg{
-				{Type: "string", Value: castString(args[0].Value) + "_transformed"},
-				{Type: "int", Value: 2},
-			}, nil
+	eventInstance := &dispatchTransformedArgsEvent{
+		integrationEvent: integrationEvent{
+			handle: func(args []event.Arg) ([]event.Arg, error) {
+				return []event.Arg{
+					{Type: "string", Value: castString(args[0].Value) + "_transformed"},
+					{Type: "int", Value: 2},
+				}, nil
+			},
 		},
 	}
 	capture := &listenerCapture{}
@@ -122,65 +130,52 @@ func (s *EventTestSuite) TestDispatchSyncListenerWithTransformedArgs() {
 		queueConfig: event.Queue{Enable: false},
 		capture:     capture,
 	}
-	facades.Event().Register(map[event.Event][]event.Listener{
-		eventInstance: {
-			listenerInstance,
-		},
+	s.NoError(facades.Event().Listen(event.On(event.Of(eventInstance), listenerInstance)))
+
+	result := facades.Event().Dispatch(event.Of(eventInstance), event.Arg{
+		Type: "string", Value: "goravel",
 	})
 
-	err := facades.Event().Job(eventInstance, []event.Arg{
-		{Type: "string", Value: "goravel"},
-	}).Dispatch()
-
-	s.NoError(err)
+	s.False(result.Failed())
+	s.NoError(result.Error())
 	s.Equal([][]any{
 		{"goravel_transformed", 2},
 	}, capture.Handled())
 	s.Equal(1, capture.QueueCallCount())
 }
 
-func (s *EventTestSuite) TestDispatchStopsAfterListenerError() {
+func (s *EventTestSuite) TestDispatchRunsAllListenersAndCollectsErrors() {
 	expectedErr := errors.New("listener handle error")
-	eventInstance := &integrationEvent{
-		handle: func(args []event.Arg) ([]event.Arg, error) {
-			return args, nil
-		},
-	}
+	eventInstance := &dispatchMultipleListenersEvent{}
 	failedCapture := &listenerCapture{}
-	skippedCapture := &listenerCapture{}
+	otherCapture := &listenerCapture{}
 	failedListener := &integrationListener{
 		signature:   s.uniqueName("failed_listener"),
 		queueConfig: event.Queue{Enable: false},
 		handleErr:   expectedErr,
 		capture:     failedCapture,
 	}
-	skippedListener := &integrationListener{
-		signature:   s.uniqueName("skipped_listener"),
+	otherListener := &integrationListener{
+		signature:   s.uniqueName("other_listener"),
 		queueConfig: event.Queue{Enable: false},
-		capture:     skippedCapture,
+		capture:     otherCapture,
 	}
-	facades.Event().Register(map[event.Event][]event.Listener{
-		eventInstance: {
-			failedListener,
-			skippedListener,
-		},
+	s.NoError(facades.Event().Listen(event.On(event.Of(eventInstance), failedListener, otherListener)))
+
+	// Dispatch runs every listener and joins the errors, so the listener after
+	// the failing one still handles the payload.
+	result := facades.Event().Dispatch(event.Of(eventInstance), event.Arg{
+		Type: "string", Value: "should not stop",
 	})
 
-	err := facades.Event().Job(eventInstance, []event.Arg{
-		{Type: "string", Value: "should stop"},
-	}).Dispatch()
-
-	s.Equal(expectedErr, err)
+	s.True(result.Failed())
+	s.ErrorIs(result.Error(), expectedErr)
 	s.Len(failedCapture.Handled(), 1)
-	s.Empty(skippedCapture.Handled())
+	s.Len(otherCapture.Handled(), 1)
 }
 
 func (s *EventTestSuite) TestDispatchQueuedListenerEventually() {
-	eventInstance := &integrationEvent{
-		handle: func(args []event.Arg) ([]event.Arg, error) {
-			return args, nil
-		},
-	}
+	eventInstance := &dispatchQueuedListenerEvent{}
 	capture := &listenerCapture{}
 	listenerInstance := &integrationListener{
 		signature: s.uniqueName("queued_listener"),
@@ -189,17 +184,14 @@ func (s *EventTestSuite) TestDispatchQueuedListenerEventually() {
 		},
 		capture: capture,
 	}
-	facades.Event().Register(map[event.Event][]event.Listener{
-		eventInstance: {
-			listenerInstance,
-		},
+	s.NoError(facades.Event().Listen(event.On(event.Of(eventInstance), listenerInstance)))
+
+	result := facades.Event().Dispatch(event.Of(eventInstance), event.Arg{
+		Type: "string", Value: "queued",
 	})
 
-	err := facades.Event().Job(eventInstance, []event.Arg{
-		{Type: "string", Value: "queued"},
-	}).Dispatch()
-
-	s.NoError(err)
+	s.False(result.Failed())
+	s.NoError(result.Error())
 	s.True(waitUntil(5*time.Second, 20*time.Millisecond, func() bool {
 		return len(capture.Handled()) == 1
 	}))
@@ -266,6 +258,7 @@ func (s *EventTestSuite) TestCommandMakeListener() {
 	s.True(file.Contains(listenerPath, "type "+listenerName+" struct {"))
 	s.True(file.Contains(listenerPath, "func (receiver *"+listenerName+") Signature() string {"))
 	s.True(file.Contains(listenerPath, `return "`+str.Of(listenerName).Snake().String()+`"`))
+	s.True(file.Contains(listenerPath, "func (receiver *"+listenerName+") Handle(eventName string, args ...any) error {"))
 
 	originalContent, err := os.ReadFile(listenerPath)
 	s.NoError(err)
@@ -301,6 +294,28 @@ func (receiver *integrationEvent) Handle(args []event.Arg) ([]event.Arg, error) 
 	return receiver.handle(args)
 }
 
+type unregisteredIntegrationEvent struct{}
+
+func (receiver *unregisteredIntegrationEvent) Handle(args []event.Arg) ([]event.Arg, error) {
+	return args, nil
+}
+
+type dispatchHandleErrorEvent struct{ integrationEvent }
+
+type dispatchTransformedArgsEvent struct{ integrationEvent }
+
+type dispatchMultipleListenersEvent struct{}
+
+func (receiver *dispatchMultipleListenersEvent) Handle(args []event.Arg) ([]event.Arg, error) {
+	return args, nil
+}
+
+type dispatchQueuedListenerEvent struct{}
+
+func (receiver *dispatchQueuedListenerEvent) Handle(args []event.Arg) ([]event.Arg, error) {
+	return args, nil
+}
+
 type integrationListener struct {
 	signature   string
 	queueConfig event.Queue
@@ -320,7 +335,7 @@ func (receiver *integrationListener) Queue(args ...any) event.Queue {
 	return receiver.queueConfig
 }
 
-func (receiver *integrationListener) Handle(args ...any) error {
+func (receiver *integrationListener) Handle(eventName string, args ...any) error {
 	if receiver.capture != nil {
 		receiver.capture.AddHandled(args)
 	}
