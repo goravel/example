@@ -102,6 +102,21 @@ func init() {
 			"conn_max_lifetime": 3600,
 		},
 
+		// Set the prepared statement cache for the ORM, the query builder and
+		// the schema operations. It is off by default.
+		"prepare_stmt": map[string]any{
+			// Caches prepared statements per connection. Turn it off when the
+			// driver, or a proxy in front of the database, does not support
+			// prepared statements across queries.
+			"enabled": config.Env("DB_PREPARE_STMT", false),
+			// Sets the maximum number of prepared statements each connection
+			// keeps. The least recently used statement is closed past this count.
+			"max_size": config.Env("DB_PREPARE_STMT_MAX_SIZE", 1000),
+			// Closes a cached prepared statement after it has lived this long.
+			// Unit: Second
+			"ttl": config.Env("DB_PREPARE_STMT_TTL", 3600),
+		},
+
 		// Migration Repository Table
 		//
 		// This table keeps track of all the migrations that have already run for

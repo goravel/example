@@ -26,12 +26,19 @@ func init() {
 				"connection": "sqlite",
 				"queue":      "default",
 				"concurrent": 5,
+				// Retry_after is the number of seconds a job stays reserved before
+				// a crashed worker's reservation expires and another worker
+				// recovers the job. It must exceed the maximum job runtime.
+				"retry_after": 60,
 			},
 			"redis1": map[string]any{
 				"driver":     "custom",
 				"connection": "default",
 				"queue":      "default",
 				"concurrent": 5,
+				// retry_after: crashed-worker reservation expiry window (seconds),
+				// see the comment on the database connection above.
+				"retry_after": 60,
 				"via": func() (queue.Driver, error) {
 					return redisfacades.Queue("redis1") // The `redis` value is the key of `connections`
 				},
@@ -41,6 +48,9 @@ func init() {
 				"connection": "default",
 				"queue":      "default",
 				"concurrent": 5,
+				// retry_after: crashed-worker reservation expiry window (seconds),
+				// see the comment on the database connection above.
+				"retry_after": 60,
 				"via": func() (queue.Driver, error) {
 					return redisfacades.Queue("redis") // The `redis` value is the key of `connections`
 				},
