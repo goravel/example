@@ -3,6 +3,7 @@ package events
 import "github.com/goravel/framework/contracts/event"
 
 type OrderShipped struct {
+	OrderID string
 }
 
 func NewOrderShipped() *OrderShipped {

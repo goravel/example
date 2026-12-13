@@ -8,7 +8,7 @@ require (
 	github.com/goravel/cos v1.18.0
 	github.com/goravel/example-proto v0.0.1
 	github.com/goravel/fiber v1.18.1-0.20261203073557-48e8d18d25de
-	github.com/goravel/framework v1.18.1-0.20261207125655-49f817f1f022
+	github.com/goravel/framework v1.18.1-0.20261213043230-a19709cc46cb
 	github.com/goravel/gemini v1.18.0
 	github.com/goravel/gin v1.18.1-0.20261202094349-bc77abfe49b9
 	github.com/goravel/inertia v1.18.1-0.20261110120219-2a36f31baeaa
@@ -265,4 +265,4 @@ require (
 	gorm.io/plugin/dbresolver v1.6.2 // indirect
 )
 
-replace github.com/goravel/framework => github.com/goravel/framework v1.18.1-0.20261207125655-49f817f1f022
+replace github.com/goravel/framework => github.com/goravel/framework v1.18.1-0.20261213043230-a19709cc46cb
