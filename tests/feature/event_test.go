@@ -51,8 +51,8 @@ func (s *EventTestSuite) TearDownTest() {
 }
 
 func (s *EventTestSuite) TestDispatchBootstrappedEvents() {
-	s.NoError(facades.Event().Dispatch(&events.OrderShipped{OrderID: "A-1"}).Error())
-	s.NoError(facades.Event().Dispatch(&events.OrderCanceled{OrderID: "B-2"}).Error())
+	s.NoError(facades.Event().Dispatch(events.NewOrderShipped("A-1")).Error())
+	s.NoError(facades.Event().Dispatch(events.NewOrderCanceled("B-2")).Error())
 
 	s.True(waitUntil(3*time.Second, 20*time.Millisecond, func() bool {
 		return len(listeners.TestResultOfSendShipmentNotification) == 2
@@ -1006,7 +1006,7 @@ func (s *EventTestSuite) TestDispatchQueuesAWildcardListenerWithTheMatchedName()
 func (s *EventTestSuite) TestFakeRecordsInsteadOfCallingTheListener() {
 	fake := facades.Event().Fake()
 
-	result := facades.Event().Dispatch(events.NewOrderShipped(), []event.Arg{
+	result := facades.Event().Dispatch(&events.OrderShipped{}, []event.Arg{
 		{Type: "string", Value: "A-1"},
 	})
 
@@ -1049,8 +1049,8 @@ func (s *EventTestSuite) TestFakeRecordsEventsWithoutListeners() {
 func (s *EventTestSuite) TestFakeOnlyTheGivenEvents() {
 	fake := facades.Event().Fake(&events.OrderShipped{})
 
-	s.False(facades.Event().Dispatch(&events.OrderShipped{OrderID: "A-1"}).Failed())
-	s.False(facades.Event().Dispatch(&events.OrderCanceled{OrderID: "B-2"}).Failed())
+	s.False(facades.Event().Dispatch(events.NewOrderShipped("A-1")).Failed())
+	s.False(facades.Event().Dispatch(events.NewOrderCanceled("B-2")).Failed())
 
 	// OrderCanceled is not faked, so its listener still runs and records the
 	// value it was given.
@@ -1066,8 +1066,8 @@ func (s *EventTestSuite) TestFakeWildcardMatchesTheEventName() {
 	pattern := reflect.TypeOf(events.OrderShipped{}).PkgPath() + ".*"
 	fake := facades.Event().Fake(pattern)
 
-	s.False(facades.Event().Dispatch(events.NewOrderShipped()).Failed())
-	s.False(facades.Event().Dispatch(events.NewOrderCanceled()).Failed())
+	s.False(facades.Event().Dispatch(events.NewOrderShipped("A-1")).Failed())
+	s.False(facades.Event().Dispatch(events.NewOrderCanceled("B-2")).Failed())
 
 	s.Empty(listeners.TestResultOfSendShipmentNotification)
 	s.Len(fake.Dispatched(pattern), 2)
@@ -1093,7 +1093,7 @@ func (s *EventTestSuite) TestFakeStopsAQueuedListenerFromBeingPushed() {
 	queueFake := facades.Queue().Fake()
 	defer queueFake.Reset()
 
-	s.False(facades.Event().Dispatch(events.NewOrderShipped(), []event.Arg{
+	s.False(facades.Event().Dispatch(events.NewOrderShipped("A-1"), []event.Arg{
 		{Type: "string", Value: "queued"},
 	}).Failed())
 
@@ -1104,14 +1104,14 @@ func (s *EventTestSuite) TestFakeStopsAQueuedListenerFromBeingPushed() {
 
 func (s *EventTestSuite) TestFakeResetRestoresDispatch() {
 	fake := facades.Event().Fake()
-	s.False(facades.Event().Dispatch(&events.OrderShipped{OrderID: "A-1"}).Failed())
+	s.False(facades.Event().Dispatch(events.NewOrderShipped("A-1")).Failed())
 	s.Empty(listeners.TestResultOfSendShipmentNotification)
 
 	fake.Reset()
 
 	s.True(fake.AssertNothingDispatched())
 
-	s.False(facades.Event().Dispatch(&events.OrderShipped{OrderID: "A-2"}).Failed())
+	s.False(facades.Event().Dispatch(events.NewOrderShipped("A-2")).Failed())
 
 	s.True(waitUntil(5*time.Second, 20*time.Millisecond, func() bool {
 		return len(listeners.TestResultOfSendShipmentNotification) == 1
@@ -1128,13 +1128,14 @@ func (s *EventTestSuite) TestDispatchValueListenerReadsItsOwnFields() {
 	result := facades.Event().Dispatch(dispatched, []event.Arg{{Type: "string", Value: "A-1"}})
 
 	s.False(result.Failed())
-	s.Require().Len(listener.received, 1)
-	s.Same(dispatched, listener.received[0])
-	received, ok := listener.received[0].(*valueReadingEvent)
+	receivedValues := listener.Received()
+	s.Require().Len(receivedValues, 1)
+	s.Same(dispatched, receivedValues[0])
+	received, ok := receivedValues[0].(*valueReadingEvent)
 	s.Require().True(ok)
 	s.Equal(42, received.ShipmentID)
 	s.Equal("dhl", received.Carrier)
-	s.Equal([][]any{{"A-1"}}, listener.payloads)
+	s.Equal([][]any{{"A-1"}}, listener.Payloads())
 }
 
 func (s *EventTestSuite) TestDispatchNameDeliversTheCanonicalName() {
@@ -1145,11 +1146,12 @@ func (s *EventTestSuite) TestDispatchNameDeliversTheCanonicalName() {
 	result := facades.Event().DispatchName(name, []event.Arg{{Type: "int", Value: 7}})
 
 	s.False(result.Failed())
-	s.Equal([]any{name}, listener.received)
-	s.Equal([][]any{{7}}, listener.payloads)
+	s.Equal([]any{name}, listener.Received())
+	s.Equal([][]any{{7}}, listener.Payloads())
 
-	s.True(facades.Event().DispatchName("").Failed())
-	s.ErrorIs(facades.Event().DispatchName("").Error(), frameworkerrors.EventNameEmpty)
+	empty := facades.Event().DispatchName("")
+	s.True(empty.Failed())
+	s.ErrorIs(empty.Error(), frameworkerrors.EventNameEmpty)
 }
 
 func (s *EventTestSuite) TestListenEntryBuilders() {
@@ -1174,10 +1176,14 @@ func (s *EventTestSuite) TestListenEntryBuilders() {
 	s.False(facades.Event().DispatchName(onName).Failed())
 	s.False(facades.Event().DispatchName(funcName).Failed())
 
-	s.Same(value, onListener.received[0])
-	s.Equal([]any{onName}, onNameListener.received)
-	s.Same(value, funcValueListener.received[0])
-	s.Equal([]any{funcName}, funcNameListener.received)
+	onReceived := onListener.Received()
+	s.Require().Len(onReceived, 1)
+	s.Same(value, onReceived[0])
+	s.Equal([]any{onName}, onNameListener.Received())
+	funcValueReceived := funcValueListener.Received()
+	s.Require().Len(funcValueReceived, 1)
+	s.Same(value, funcValueReceived[0])
+	s.Equal([]any{funcName}, funcNameListener.Received())
 }
 
 func (s *EventTestSuite) TestListenWildcardEntryBuildersMatchTheCanonicalName() {
@@ -1195,7 +1201,7 @@ func (s *EventTestSuite) TestListenWildcardEntryBuildersMatchTheCanonicalName() 
 	s.False(facades.Event().DispatchName(prefix + ".updated").Failed())
 	s.False(facades.Event().DispatchName(s.uniqueName("other")).Failed())
 
-	s.ElementsMatch([]any{prefix + ".created", prefix + ".updated"}, wildcardListener.received)
+	s.ElementsMatch([]any{prefix + ".created", prefix + ".updated"}, wildcardListener.Received())
 	s.ElementsMatch([]string{prefix + ".created", prefix + ".updated"}, funcNameMatched)
 }
 
@@ -1237,13 +1243,17 @@ func (s *EventTestSuite) TestDispatchQueuedListenerReceivesAJSONCopy() {
 	result := facades.Event().Dispatch(dispatched, []event.Arg{{Type: "string", Value: "payload"}})
 
 	s.False(result.Failed())
-	s.Require().Len(listener.received, 1)
-	received, ok := listener.received[0].(*queuedCopyEvent)
+	// An async queue.default hands the listener to a worker, so poll instead of
+	// reading straight after Dispatch.
+	s.Require().True(waitUntil(5*time.Second, 20*time.Millisecond, func() bool {
+		return len(listener.Received()) == 1
+	}))
+	received, ok := listener.Received()[0].(*queuedCopyEvent)
 	s.Require().True(ok)
 	s.NotSame(dispatched, received)
 	s.Equal(9, received.ID)
 	s.Equal("", received.secret)
-	s.Equal([][]any{{"payload"}}, listener.payloads)
+	s.Equal([][]any{{"payload"}}, listener.Payloads())
 }
 
 func (s *EventTestSuite) uniqueName(prefix string) string {
@@ -1375,7 +1385,7 @@ func (receiver *queuedCopyEvent) Handle(args []event.Arg) ([]event.Arg, error) {
 	return args, nil
 }
 
-// builderEvent proves which entry builder reached the dispatch.
+// builderEvent is the dispatched value of the On and Func entries.
 type builderEvent struct {
 	Sequence int
 }
@@ -1389,6 +1399,7 @@ func (receiver *builderEvent) Handle(args []event.Arg) ([]event.Arg, error) {
 type valueRecordingListener struct {
 	signature string
 	queue     event.Queue
+	mu        sync.Mutex
 	received  []any
 	payloads  [][]any
 }
@@ -1398,10 +1409,27 @@ func (receiver *valueRecordingListener) Signature() string { return receiver.sig
 func (receiver *valueRecordingListener) Queue(args ...any) event.Queue { return receiver.queue }
 
 func (receiver *valueRecordingListener) Handle(evt any, args ...any) error {
+	receiver.mu.Lock()
+	defer receiver.mu.Unlock()
+
 	receiver.received = append(receiver.received, evt)
 	receiver.payloads = append(receiver.payloads, args)
 
 	return nil
+}
+
+func (receiver *valueRecordingListener) Received() []any {
+	receiver.mu.Lock()
+	defer receiver.mu.Unlock()
+
+	return append([]any(nil), receiver.received...)
+}
+
+func (receiver *valueRecordingListener) Payloads() [][]any {
+	receiver.mu.Lock()
+	defer receiver.mu.Unlock()
+
+	return append([][]any(nil), receiver.payloads...)
 }
 
 type integrationListener struct {

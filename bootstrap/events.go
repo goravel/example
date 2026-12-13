@@ -15,7 +15,7 @@ func EventListeners() []event.Entry {
 	shipment := listeners.NewSendShipmentNotification()
 
 	return []event.Entry{
-		event.On(events.NewOrderShipped(), shipment),
-		event.On(events.NewOrderCanceled(), shipment),
+		event.On(&events.OrderShipped{}, shipment),
+		event.On(&events.OrderCanceled{}, shipment),
 	}
 }

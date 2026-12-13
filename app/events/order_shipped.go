@@ -6,8 +6,8 @@ type OrderShipped struct {
 	OrderID string
 }
 
-func NewOrderShipped() *OrderShipped {
-	return &OrderShipped{}
+func NewOrderShipped(orderID string) *OrderShipped {
+	return &OrderShipped{OrderID: orderID}
 }
 
 func (receiver *OrderShipped) Handle(args []event.Arg) ([]event.Arg, error) {
