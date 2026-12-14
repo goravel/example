@@ -2,7 +2,8 @@ package listeners
 
 import (
 	"github.com/goravel/framework/contracts/event"
-	"github.com/spf13/cast"
+
+	"goravel/app/events"
 )
 
 var TestResultOfSendShipmentNotification []string
@@ -26,9 +27,14 @@ func (receiver *SendShipmentNotification) Queue(args ...any) event.Queue {
 	}
 }
 
-func (receiver *SendShipmentNotification) Handle(eventName string, args ...any) error {
-	if len(args) > 0 {
-		TestResultOfSendShipmentNotification = append(TestResultOfSendShipmentNotification, cast.ToString(args[0]))
+func (receiver *SendShipmentNotification) Handle(evt any, args ...any) error {
+	// A value entry delivers the event itself, as a JSON copy through the queue,
+	// so only its exported fields arrive. A name entry delivers the name instead.
+	switch order := evt.(type) {
+	case *events.OrderShipped:
+		TestResultOfSendShipmentNotification = append(TestResultOfSendShipmentNotification, order.OrderID)
+	case *events.OrderCanceled:
+		TestResultOfSendShipmentNotification = append(TestResultOfSendShipmentNotification, order.OrderID)
 	}
 
 	return nil
