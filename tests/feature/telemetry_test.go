@@ -51,8 +51,11 @@ func (s *TelemetryTestSuite) SetupSuite() {
 }
 
 func (s *TelemetryTestSuite) TestTraces() {
+	// The client span is named after the method only, so match the exact operation
+	// name; a bare "GET" would also match the server span "GET /telemetry".
 	telemetry.AwaitTraces(s.T(), plainServiceName,
-		"GET /telemetry", "HTTP GET", "user.UserService/GetUser", "GET /grpc/user",
+		"GET /telemetry", `"operationName":"GET"`,
+		"user.UserService/GetUser", "GET /grpc/user",
 		"users.process", "users.consume", "SELECT users")
 }
 

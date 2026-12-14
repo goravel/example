@@ -4,11 +4,14 @@ on:
     branches:
       - master
   pull_request:
+env:
+  # CI runs no OTLP collector; a live local collector flushes well under 1s.
+  OTEL_SHUTDOWN_TIMEOUT: 1s
 jobs:
   ubuntu:
     strategy:
       matrix:
-        go: [ "1.25", "1.26" ]
+        go: [ "1.26", "1.27" ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
