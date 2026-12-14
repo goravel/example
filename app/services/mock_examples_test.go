@@ -88,9 +88,11 @@ func (s *MockExamplesTestSuite) TestEvent() {
 	mockEvent := mockFactory.Event()
 	mockResult := &mocksevent.Result{}
 	mockEvent.EXPECT().Dispatch(
-		contractevent.Of(&events.OrderShipped{}),
-		contractevent.Arg{Type: "string", Value: "test"},
-		contractevent.Arg{Type: "int", Value: 1234},
+		&events.OrderShipped{},
+		[]contractevent.Arg{
+			{Type: "string", Value: "test"},
+			{Type: "int", Value: 1234},
+		},
 	).Return(mockResult).Once()
 	mockResult.EXPECT().Error().Return(nil).Once()
 

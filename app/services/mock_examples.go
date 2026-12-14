@@ -52,11 +52,11 @@ func Crypt(str string) (string, error) {
 
 func Event() error {
 	return facades.Event().Dispatch(
-		contractevent.Of(&events.OrderShipped{}),
+		&events.OrderShipped{},
 		[]contractevent.Arg{
 			{Type: "string", Value: "test"},
 			{Type: "int", Value: 1234},
-		}...,
+		},
 	).Error()
 }
 

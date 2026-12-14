@@ -7,16 +7,16 @@ require (
 	github.com/goravel/anthropic v1.18.0
 	github.com/goravel/cos v1.18.0
 	github.com/goravel/example-proto v0.0.1
-	github.com/goravel/fiber v1.18.1-0.20261203073557-48e8d18d25de
-	github.com/goravel/framework v1.18.1-0.20261207125655-49f817f1f022
+	github.com/goravel/fiber v1.18.1-0.20261214093338-b432bced6535
+	github.com/goravel/framework v1.18.1-0.20261214094217-7a6dd7446118
 	github.com/goravel/gemini v1.18.0
-	github.com/goravel/gin v1.18.1-0.20261202094349-bc77abfe49b9
+	github.com/goravel/gin v1.18.1-0.20261214093218-8a53bcdd3dde
 	github.com/goravel/minio v1.18.0
 	github.com/goravel/mysql v1.18.0
 	github.com/goravel/openai v1.18.0
 	github.com/goravel/oss v1.18.0
 	github.com/goravel/postgres v1.18.0
-	github.com/goravel/redis v1.18.1-0.20261202094505-1825258a7cc9
+	github.com/goravel/redis v1.18.1-0.20261214093532-8d14a820f3dc
 	github.com/goravel/s3 v1.18.0
 	github.com/goravel/sqlite v1.18.0
 	github.com/goravel/sqlserver v1.18.0
@@ -113,7 +113,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2 // indirect
 	github.com/gofiber/fiber/v3 v3.7.0 // indirect
 	github.com/gofiber/schema v1.9.3 // indirect
-	github.com/gofiber/utils/v2 v2.6.5 // indirect
+	github.com/gofiber/utils/v2 v2.6.6 // indirect
 	github.com/goforj/godump v1.10.0 // indirect
 	github.com/golang-jwt/jwt/v5 v5.4.0 // indirect
 	github.com/golang-sql/civil v0.0.0-20220223132316-b832511892a9 // indirect
@@ -256,4 +256,4 @@ require (
 	gorm.io/plugin/dbresolver v1.6.2 // indirect
 )
 
-replace github.com/goravel/framework => github.com/goravel/framework v1.18.1-0.20261207125655-49f817f1f022
+replace github.com/goravel/framework => github.com/goravel/framework v1.18.1-0.20261214094217-7a6dd7446118
