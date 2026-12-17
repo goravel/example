@@ -1,0 +1,156 @@
+package feature
+
+import (
+	"testing"
+	"time"
+
+	contractsqueue "github.com/goravel/framework/contracts/queue"
+	"github.com/goravel/framework/queue/utils"
+	"github.com/goravel/framework/support/env"
+	"github.com/goravel/kafka"
+	"github.com/stretchr/testify/suite"
+
+	"goravel/app/facades"
+	"goravel/app/jobs"
+	"goravel/tests"
+)
+
+type KafkaTestSuite struct {
+	suite.Suite
+	tests.TestCase
+	docker *kafka.Docker
+	worker contractsqueue.Worker
+}
+
+func TestKafkaTestSuite(t *testing.T) {
+	if env.IsWindows() {
+		t.Skip("Skipping tests of using docker")
+	}
+
+	suite.Run(t, &KafkaTestSuite{})
+}
+
+func (s *KafkaTestSuite) SetupSuite() {
+	docker, err := kafka.NewDocker(facades.Config(), facades.Process(), "kafka")
+	s.Require().NoError(err)
+	s.Require().NoError(docker.Build())
+	s.T().Cleanup(func() {
+		s.NoError(docker.Shutdown())
+	})
+	s.Require().NoError(docker.Ready())
+
+	s.worker = facades.Queue().Worker(contractsqueue.Args{
+		Connection: "kafka",
+		Queue:      "test",
+		Concurrent: 1,
+	})
+	s.T().Cleanup(func() {
+		s.NoError(s.worker.Shutdown())
+	})
+
+	go func() {
+		if err := s.worker.Run(); err != nil {
+			facades.Log().Errorf("Queue run error: %v", err)
+		}
+	}()
+}
+
+func (s *KafkaTestSuite) SetupTest() {
+	jobs.TestResult = nil
+	jobs.TestErrResult = nil
+}
+
+func (s *KafkaTestSuite) TearDownTest() {
+	_, err := facades.DB().Table("failed_jobs").
+		Where("connection", "kafka").
+		Where("queue", "test").
+		Delete()
+	s.NoError(err)
+}
+
+func (s *KafkaTestSuite) TestDispatch() {
+	s.Require().NoError(facades.Queue().Job(&jobs.Test{}, testQueueArgs).
+		OnConnection("kafka").
+		OnQueue("test").
+		Dispatch())
+
+	s.Require().Eventually(func() bool {
+		return len(jobs.TestResult) > 0
+	}, 30*time.Second, 100*time.Millisecond)
+
+	s.Equal(utils.ConvertArgs(testQueueArgs), jobs.TestResult)
+}
+
+func (s *KafkaTestSuite) TestDispatchWithDelay() {
+	s.Require().NoError(facades.Queue().Job(&jobs.Test{}, testQueueArgs).
+		OnConnection("kafka").
+		OnQueue("test").
+		Delay(time.Now().Add(2 * time.Second)).
+		Dispatch())
+
+	s.Require().Eventually(func() bool {
+		return len(jobs.TestResult) > 0
+	}, 30*time.Second, 100*time.Millisecond)
+
+	s.Equal(utils.ConvertArgs(testQueueArgs), jobs.TestResult)
+}
+
+func (s *KafkaTestSuite) TestDispatchChain() {
+	s.Require().NoError(facades.Queue().Chain([]contractsqueue.ChainJob{
+		{
+			Job:  &jobs.Test{},
+			Args: testQueueArgs,
+		},
+		{
+			Job:  &jobs.Test{},
+			Args: testQueueArgs,
+		},
+	}).OnConnection("kafka").OnQueue("test").Dispatch())
+
+	var expected []any
+	for i := 0; i < 2; i++ {
+		expected = append(expected, utils.ConvertArgs(testQueueArgs)...)
+	}
+
+	s.Require().Eventually(func() bool {
+		return len(jobs.TestResult) == len(expected)
+	}, 30*time.Second, 100*time.Millisecond)
+
+	s.Equal(expected, jobs.TestResult)
+}
+
+func (s *KafkaTestSuite) TestFailedJobAndRetry() {
+	s.Require().NoError(facades.Queue().Job(&jobs.TestErr{}, []contractsqueue.Arg{
+		{
+			Type:  "string",
+			Value: "test",
+		},
+	}).OnConnection("kafka").OnQueue("test").Dispatch())
+
+	s.Require().Eventually(func() bool {
+		return len(jobs.TestErrResult) == 1
+	}, 30*time.Second, 100*time.Millisecond)
+
+	s.Equal([]any{"test"}, jobs.TestErrResult)
+
+	failedJobs, err := facades.Queue().Failer().Get("kafka", "test", nil)
+	s.Require().NoError(err)
+	s.Require().Len(failedJobs, 1)
+	s.Equal("test", failedJobs[0].Queue())
+	s.Equal("kafka", failedJobs[0].Connection())
+	s.Equal((&jobs.TestErr{}).Signature(), failedJobs[0].Signature())
+	s.NotEmpty(failedJobs[0].UUID())
+
+	s.Require().NoError(facades.Artisan().Call("queue:retry " + failedJobs[0].UUID()))
+
+	s.Require().Eventually(func() bool {
+		return len(jobs.TestErrResult) == 2
+	}, 30*time.Second, 100*time.Millisecond)
+
+	s.Equal([]any{"test", "test"}, jobs.TestErrResult)
+
+	s.Require().Eventually(func() bool {
+		failedJobs, err := facades.Queue().Failer().Get("kafka", "test", nil)
+		return err == nil && len(failedJobs) == 1
+	}, 10*time.Second, 100*time.Millisecond)
+}

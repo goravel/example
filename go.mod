@@ -12,6 +12,7 @@ require (
 	github.com/goravel/gemini v1.18.0
 	github.com/goravel/gin v1.18.1-0.20261202094349-bc77abfe49b9
 	github.com/goravel/inertia v1.18.1-0.20261110120219-2a36f31baeaa
+	github.com/goravel/kafka v0.0.0-20261217103448-e4b84f9e4f6c
 	github.com/goravel/minio v1.18.0
 	github.com/goravel/mysql v1.18.0
 	github.com/goravel/openai v1.18.0
@@ -177,6 +178,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/petaki/inertia-go v1.15.0 // indirect
 	github.com/philhofer/fwd v1.2.1 // indirect
+	github.com/pierrec/lz4/v4 v4.1.34 // indirect
 	github.com/pterm/pterm v0.12.84 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.60.0 // indirect
@@ -208,6 +210,8 @@ require (
 	github.com/tidwall/sjson v1.2.5 // indirect
 	github.com/tinylib/msgp v1.6.5 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
+	github.com/twmb/franz-go v1.22.4 // indirect
+	github.com/twmb/franz-go/pkg/kmsg v1.15.2 // indirect
 	github.com/uber/jaeger-lib v2.4.1+incompatible // indirect
 	github.com/ugorji/go/codec v1.3.1 // indirect
 	github.com/unrolled/secure v1.18.0 // indirect
@@ -266,3 +270,5 @@ require (
 )
 
 replace github.com/goravel/framework => github.com/goravel/framework v1.18.1-0.20261213043230-a19709cc46cb
+
+replace github.com/goravel/kafka => ./packages/kafka
