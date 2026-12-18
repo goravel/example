@@ -169,7 +169,7 @@ func (q *Queue) later(delay time.Time, task contractsqueue.Task, queue string) e
 		Key:   []byte(task.UUID),
 		Value: []byte(payload),
 		Headers: []kgo.RecordHeader{
-			{Key: delayHeaderKey, Value: []byte(strconv.FormatInt(delay.Unix(), 10))},
+			{Key: delayHeaderKey, Value: []byte(strconv.FormatInt(delay.UnixMilli(), 10))},
 		},
 	}
 

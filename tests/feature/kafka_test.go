@@ -63,6 +63,8 @@ func (s *KafkaTestSuite) SetupTest() {
 	jobs.TestErrResultMu.Lock()
 	jobs.TestErrResult = nil
 	jobs.TestErrResultMu.Unlock()
+
+	jobs.ResetTestRetryable()
 }
 
 func (s *KafkaTestSuite) TearDownTest() {
@@ -90,7 +92,7 @@ func (s *KafkaTestSuite) TestDispatchWithDelay() {
 	s.Require().NoError(facades.Queue().Job(&jobs.Test{}, testQueueArgs).
 		OnConnection("kafka").
 		OnQueue("test").
-		Delay(time.Now().Add(3 * time.Second)).
+		Delay(time.Now().Add(2 * time.Second)).
 		Dispatch())
 
 	start := time.Now()
@@ -164,6 +166,21 @@ func (s *KafkaTestSuite) TestFailedJobAndRetry() {
 		failedJobs, err := facades.Queue().Failer().Get("kafka", "test", nil)
 		return err == nil && len(failedJobs) == 1
 	}, 10*time.Second, 100*time.Millisecond)
+}
+
+func (s *KafkaTestSuite) TestReleaseBasedRetry() {
+	s.Require().NoError(facades.Queue().Job(jobs.NewTestRetryable(2), []contractsqueue.Arg{
+		{
+			Type:  "string",
+			Value: "retryable",
+		},
+	}).OnConnection("kafka").OnQueue("test").Dispatch())
+
+	s.Require().Eventually(func() bool {
+		return jobs.TestRetryableResultLen() >= 3
+	}, 30*time.Second, 100*time.Millisecond)
+
+	s.Equal([]any{"retryable", "retryable", "retryable"}, jobs.TestRetryableResult)
 }
 
 func testResultSnapshot() []any {

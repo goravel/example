@@ -159,7 +159,7 @@ func parseDelayHeader(record *kgo.Record) time.Time {
 				color.Warningf("Invalid delay header in record (offset %d): %s\n", record.Offset, err)
 				return time.Now()
 			}
-			return time.Unix(ts, 0)
+			return time.UnixMilli(ts)
 		}
 	}
 	return time.Now()

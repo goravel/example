@@ -59,7 +59,7 @@ func (r *ReservedJob) Release(delay time.Duration) error {
 		topic = r.record.Topic + "_delayed"
 		headers = append(headers, kgo.RecordHeader{
 			Key:   delayHeaderKey,
-			Value: []byte(strconv.FormatInt(time.Now().Add(delay).Unix(), 10)),
+			Value: []byte(strconv.FormatInt(time.Now().Add(delay).UnixMilli(), 10)),
 		})
 	}
 
