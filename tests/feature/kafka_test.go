@@ -1,6 +1,7 @@
 package feature
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -75,7 +76,7 @@ func (s *KafkaTestSuite) TearDownTest() {
 }
 
 func (s *KafkaTestSuite) TestDispatch() {
-	s.Require().NoError(facades.Queue().Job(&jobs.Test{}, testQueueArgs).
+	s.Require().NoError(facades.Queue().Job(&jobs.Test{}, kafkaQueueArgs()).
 		OnConnection("kafka").
 		OnQueue("test").
 		Dispatch())
@@ -90,7 +91,7 @@ func (s *KafkaTestSuite) TestDispatch() {
 func (s *KafkaTestSuite) TestDispatchWithDelay() {
 	start := time.Now()
 
-	s.Require().NoError(facades.Queue().Job(&jobs.Test{}, testQueueArgs).
+	s.Require().NoError(facades.Queue().Job(&jobs.Test{}, kafkaQueueArgs()).
 		OnConnection("kafka").
 		OnQueue("test").
 		Delay(time.Now().Add(3 * time.Second)).
@@ -108,11 +109,11 @@ func (s *KafkaTestSuite) TestDispatchChain() {
 	s.Require().NoError(facades.Queue().Chain([]contractsqueue.ChainJob{
 		{
 			Job:  &jobs.Test{},
-			Args: testQueueArgs,
+			Args: kafkaQueueArgs(),
 		},
 		{
 			Job:  &jobs.Test{},
-			Args: testQueueArgs,
+			Args: kafkaQueueArgs(),
 		},
 	}).OnConnection("kafka").OnQueue("test").Dispatch())
 
@@ -204,6 +205,21 @@ func (s *KafkaTestSuite) TestReleaseBasedRetryExhausted() {
 		return jobs.TestRetryableResultLen() >= 3
 	}, 10*time.Second, 100*time.Millisecond)
 	s.Equal([]any{"exhausted", "exhausted", "exhausted"}, jobs.TestRetryableResult)
+}
+
+func kafkaQueueArgs() []contractsqueue.Arg {
+	args := make([]contractsqueue.Arg, len(testQueueArgs))
+	for i, arg := range testQueueArgs {
+		args[i] = arg
+		value := reflect.ValueOf(arg.Value)
+		if value.Kind() == reflect.Slice {
+			cloned := reflect.MakeSlice(value.Type(), value.Len(), value.Len())
+			reflect.Copy(cloned, value)
+			args[i].Value = cloned.Interface()
+		}
+	}
+
+	return args
 }
 
 func testResultSnapshot() []any {
