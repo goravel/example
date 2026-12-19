@@ -18,7 +18,6 @@ import (
 type KafkaTestSuite struct {
 	suite.Suite
 	tests.TestCase
-	docker *kafka.Docker
 	worker contractsqueue.Worker
 }
 
