@@ -183,6 +183,30 @@ func (s *KafkaTestSuite) TestReleaseBasedRetry() {
 	s.Equal([]any{"retryable", "retryable", "retryable"}, jobs.TestRetryableResult)
 }
 
+func (s *KafkaTestSuite) TestReleaseBasedRetryExhausted() {
+	jobs.TestRetryableNeverSucceed = true
+
+	s.Require().NoError(facades.Queue().Job(jobs.NewTestRetryable(2), []contractsqueue.Arg{
+		{
+			Type:  "string",
+			Value: "exhausted",
+		},
+	}).OnConnection("kafka").OnQueue("test").Dispatch())
+
+	var failedJobs []contractsqueue.FailedJob
+	s.Require().Eventually(func() bool {
+		var err error
+		failedJobs, err = facades.Queue().Failer().Get("kafka", "test", nil)
+		return err == nil && len(failedJobs) == 1
+	}, 30*time.Second, 100*time.Millisecond)
+	s.Equal((&jobs.TestRetryable{}).Signature(), failedJobs[0].Signature())
+
+	s.Require().Eventually(func() bool {
+		return jobs.TestRetryableResultLen() >= 3
+	}, 10*time.Second, 100*time.Millisecond)
+	s.Equal([]any{"exhausted", "exhausted", "exhausted"}, jobs.TestRetryableResult)
+}
+
 func testResultSnapshot() []any {
 	jobs.TestResultMu.Lock()
 	defer jobs.TestResultMu.Unlock()
