@@ -89,13 +89,13 @@ func (s *KafkaTestSuite) TestDispatch() {
 }
 
 func (s *KafkaTestSuite) TestDispatchWithDelay() {
+	start := time.Now()
+
 	s.Require().NoError(facades.Queue().Job(&jobs.Test{}, testQueueArgs).
 		OnConnection("kafka").
 		OnQueue("test").
-		Delay(time.Now().Add(2 * time.Second)).
+		Delay(time.Now().Add(3 * time.Second)).
 		Dispatch())
-
-	start := time.Now()
 
 	s.Require().Eventually(func() bool {
 		return len(testResultSnapshot()) > 0
