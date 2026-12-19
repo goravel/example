@@ -2,9 +2,13 @@ package jobs
 
 import (
 	"errors"
+	"sync"
 )
 
-var TestErrResult []any
+var (
+	TestErrResult   []any
+	TestErrResultMu sync.Mutex
+)
 
 type TestErr struct {
 }
@@ -17,7 +21,9 @@ func (r *TestErr) Signature() string {
 // Handle Execute the job.
 func (r *TestErr) Handle(args ...any) error {
 	if len(args) > 0 {
+		TestErrResultMu.Lock()
 		TestErrResult = append(TestErrResult, args...)
+		TestErrResultMu.Unlock()
 	}
 
 	return errors.New("test error")

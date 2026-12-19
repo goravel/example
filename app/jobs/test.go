@@ -1,6 +1,11 @@
 package jobs
 
-var TestResult []any
+import "sync"
+
+var (
+	TestResult   []any
+	TestResultMu sync.Mutex
+)
 
 type Test struct {
 }
@@ -13,7 +18,9 @@ func (r *Test) Signature() string {
 // Handle Execute the job.
 func (r *Test) Handle(args ...any) error {
 	if len(args) > 0 {
+		TestResultMu.Lock()
 		TestResult = append(TestResult, args...)
+		TestResultMu.Unlock()
 	}
 	return nil
 }
