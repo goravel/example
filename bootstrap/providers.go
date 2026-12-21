@@ -33,6 +33,7 @@ import (
 	"github.com/goravel/gemini"
 	"github.com/goravel/gin"
 	"github.com/goravel/inertia"
+	"github.com/goravel/kafka"
 	"github.com/goravel/minio"
 	"github.com/goravel/mysql"
 	"github.com/goravel/openai"
@@ -81,6 +82,7 @@ func Providers() []foundation.ServiceProvider {
 		&oss.ServiceProvider{},
 		&minio.ServiceProvider{},
 		&redis.ServiceProvider{},
+		&kafka.ServiceProvider{},
 		&gin.ServiceProvider{},
 		&fiber.ServiceProvider{},
 		&telemetry.ServiceProvider{},

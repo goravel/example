@@ -2,6 +2,7 @@ package config
 
 import (
 	"github.com/goravel/framework/contracts/queue"
+	kafkafacades "github.com/goravel/kafka/facades"
 	redisfacades "github.com/goravel/redis/facades"
 
 	"goravel/app/facades"
@@ -51,6 +52,15 @@ func init() {
 				"retry_after": 60,
 				"via": func() (queue.Driver, error) {
 					return redisfacades.Queue("redis") // The `redis` value is the key of `connections`
+				},
+			},
+			"kafka": map[string]any{
+				"driver":     "custom",
+				"connection": "default",
+				"queue":      "default",
+				"concurrent": 5,
+				"via": func() (queue.Driver, error) {
+					return kafkafacades.Queue("kafka")
 				},
 			},
 		},
