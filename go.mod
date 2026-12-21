@@ -11,7 +11,7 @@ require (
 	github.com/goravel/framework v1.19.0
 	github.com/goravel/gemini v1.19.0
 	github.com/goravel/gin v1.19.0
-	github.com/goravel/inertia v1.18.1-0.20261110120219-2a36f31baeaa
+	github.com/goravel/inertia v1.19.0
 	github.com/goravel/kafka v1.19.0
 	github.com/goravel/minio v1.19.0
 	github.com/goravel/mysql v1.19.0

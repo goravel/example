@@ -309,8 +309,8 @@ github.com/goravel/gemini v1.19.0 h1:qgl4L/AOwPc9dWcrc7J8zTjfu8IKecR898zqRCmLs54
 github.com/goravel/gemini v1.19.0/go.mod h1:hSTgjT8cZ9QvL0yMUalcTur9TZF6Nt+oxCMOkQwlNG8=
 github.com/goravel/gin v1.19.0 h1:nc3Jd6HQhTdNllZ2YeZVKd4NdkbWFrImJIvwVowtQIA=
 github.com/goravel/gin v1.19.0/go.mod h1:IqVOT97e4KtuUTQGD5FTZzcgU3E6kmcMpo08SDQc6gQ=
-github.com/goravel/inertia v1.18.1-0.20261110120219-2a36f31baeaa h1:XPkcf9qE88f/nVlFEJjwYorNfH6IQgVkYbgxPebMWS0=
-github.com/goravel/inertia v1.18.1-0.20261110120219-2a36f31baeaa/go.mod h1:nYYyprmJHW92S1tbiUhPs/oqlPxUrHuNAyp+JSHVgwk=
+github.com/goravel/inertia v1.19.0 h1:shhmGhz+kfkI8/Hi3oRqp/G2Z6xbfPA5+k8W8SpUfu4=
+github.com/goravel/inertia v1.19.0/go.mod h1:jMps0Zw9uC4V5waJ3a04KihI3SmK9mVcSI98RC/mpOw=
 github.com/goravel/kafka v1.19.0 h1:UPHS91ADOXjNeJIF0wvUJki/uwY2j8S43GcXt5E/jPE=
 github.com/goravel/kafka v1.19.0/go.mod h1:7Cdyogmm4JvQifpjo0TdtF65Kag3Cuq4321/oCM9UFo=
 github.com/goravel/minio v1.19.0 h1:JKjKyJlvqxibB70Kmtrg7nRze0FfxpD2SyO5eY+CjWc=
