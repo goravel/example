@@ -4,24 +4,24 @@ go 1.26.10
 
 require (
 	github.com/99designs/gqlgen v0.17.57
-	github.com/goravel/anthropic v1.18.1-0.20261214093624-0e6396321dba
-	github.com/goravel/cos v1.18.1-0.20261214093158-3ed031227e0f
+	github.com/goravel/anthropic v1.19.0
+	github.com/goravel/cos v1.19.0
 	github.com/goravel/example-proto v0.0.1
-	github.com/goravel/fiber v1.18.1-0.20261216074430-1b109ec6d693
-	github.com/goravel/framework v1.18.1
-	github.com/goravel/gemini v1.18.0
-	github.com/goravel/gin v1.18.1-0.20261214093218-8a53bcdd3dde
+	github.com/goravel/fiber v1.19.0
+	github.com/goravel/framework v1.19.0
+	github.com/goravel/gemini v1.19.0
+	github.com/goravel/gin v1.19.0
 	github.com/goravel/inertia v1.18.1-0.20261110120219-2a36f31baeaa
-	github.com/goravel/minio v1.18.1-0.20261214093719-a10353c6bafd
-	github.com/goravel/mysql v1.18.1-0.20261214093547-36d52446311f
-	github.com/goravel/openai v1.18.1-0.20261214094307-a7ae6153b31f
-	github.com/goravel/oss v1.18.1-0.20261214093736-f67794400516
-	github.com/goravel/postgres v1.18.1-0.20261214093515-c82c08dd3a5d
-	github.com/goravel/redis v1.18.1-0.20261214093532-8d14a820f3dc
-	github.com/goravel/s3 v1.18.1-0.20261214093753-8aaab9158c08
+	github.com/goravel/minio v1.19.0
+	github.com/goravel/mysql v1.19.0
+	github.com/goravel/openai v1.19.0
+	github.com/goravel/oss v1.19.0
+	github.com/goravel/postgres v1.19.0
+	github.com/goravel/redis v1.19.0
+	github.com/goravel/s3 v1.19.0
 	github.com/goravel/slack v0.0.0-20260819081718-3f42493b34e4
-	github.com/goravel/sqlite v1.18.1-0.20260920085115-942367d5209e
-	github.com/goravel/sqlserver v1.18.1-0.20261214093701-596971422b9f
+	github.com/goravel/sqlite v1.19.0
+	github.com/goravel/sqlserver v1.19.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/opentracing/opentracing-go v1.2.0
@@ -266,4 +266,4 @@ require (
 	gorm.io/plugin/dbresolver v1.6.2 // indirect
 )
 
-replace github.com/goravel/framework => github.com/goravel/framework v1.18.1-0.20261216080656-c04aa0fac677
+replace github.com/goravel/framework => github.com/goravel/framework v1.19.0
