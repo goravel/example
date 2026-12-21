@@ -32,8 +32,7 @@ func (s *QueueMultiQueueTestSuite) SetupSuite() {
 	scope, err := tests.OverrideConfig(map[string]any{
 		"queue.default":                    "database",
 		"queue.connections.database.queue": "high,default",
-		// Pin concurrency to 1 so the no-args worker runs a single goroutine;
-		// jobs.TestResult is an unlocked global shared by the handled jobs.
+		// Pin concurrency to 1 so the no-args worker runs a single goroutine.
 		"queue.connections.database.concurrent": 1,
 		"app.disabled_runners":                  []string{"goravel:queue", "app:queue:database", "app:queue:test"},
 	})
@@ -44,8 +43,8 @@ func (s *QueueMultiQueueTestSuite) SetupSuite() {
 func (s *QueueMultiQueueTestSuite) SetupTest() {
 	s.RefreshDatabase()
 
-	jobs.TestResult = nil
-	jobs.TestErrResult = nil
+	jobs.ResetTestResult()
+	jobs.ResetTestErrResult()
 }
 
 // startWorker runs a worker in the background and returns an idempotent stop
@@ -87,7 +86,7 @@ func (s *QueueMultiQueueTestSuite) TestWorkerPollsQueuesInPriorityOrder() {
 	}, 5*time.Second, 25*time.Millisecond)
 
 	stop()
-	s.Equal([]any{"high-job", "default-job"}, jobs.TestResult)
+	s.Equal([]any{"high-job", "default-job"}, jobs.TestResultSnapshot())
 }
 
 func (s *QueueMultiQueueTestSuite) TestWorkerWithoutArgsUsesConfiguredQueueList() {
@@ -111,7 +110,7 @@ func (s *QueueMultiQueueTestSuite) TestWorkerWithoutArgsUsesConfiguredQueueList(
 	// Shutdown waits for in-flight jobs, so the handled results are settled
 	// by the time the assertion runs.
 	stop()
-	s.ElementsMatch([]any{"high-job", "default-job"}, jobs.TestResult)
+	s.ElementsMatch([]any{"high-job", "default-job"}, jobs.TestResultSnapshot())
 }
 
 func (s *QueueMultiQueueTestSuite) TestDefaultDispatchUsesFirstConfiguredQueue() {
@@ -167,8 +166,8 @@ func (s *QueueMultiQueueTestSuite) TestWorkerNormalizesQueueList() {
 			s.RefreshDatabase()
 			// SetupTest does not run between subtests, so reset the globals
 			// here to keep each case independent.
-			jobs.TestResult = nil
-			jobs.TestErrResult = nil
+			jobs.ResetTestResult()
+			jobs.ResetTestErrResult()
 
 			s.NoError(facades.Queue().Job(&jobs.Test{}, []contractsqueue.Arg{
 				{Type: "string", Value: tt.targetQueue + "-job"},
@@ -187,7 +186,7 @@ func (s *QueueMultiQueueTestSuite) TestWorkerNormalizesQueueList() {
 			}, 5*time.Second, 25*time.Millisecond)
 
 			stop()
-			s.Equal([]any{tt.targetQueue + "-job"}, jobs.TestResult)
+			s.Equal([]any{tt.targetQueue + "-job"}, jobs.TestResultSnapshot())
 		})
 	}
 }

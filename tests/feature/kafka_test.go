@@ -9,6 +9,7 @@ import (
 	"github.com/goravel/framework/queue/utils"
 	"github.com/goravel/framework/support/env"
 	"github.com/goravel/kafka"
+	kafkafacades "github.com/goravel/kafka/facades"
 	"github.com/stretchr/testify/suite"
 
 	"goravel/app/facades"
@@ -19,7 +20,8 @@ import (
 type KafkaTestSuite struct {
 	suite.Suite
 	tests.TestCase
-	worker contractsqueue.Worker
+	worker     contractsqueue.Worker
+	workerDone chan error
 }
 
 func TestKafkaTestSuite(t *testing.T) {
@@ -39,40 +41,62 @@ func (s *KafkaTestSuite) SetupSuite() {
 	})
 	s.Require().NoError(docker.Ready())
 
-	s.worker = facades.Queue().Worker(contractsqueue.Args{
-		Connection: "kafka",
-		Queue:      "test",
-		Concurrent: 1,
+	driver, err := kafkafacades.Queue("kafka")
+	s.Require().NoError(err)
+	originalVia := facades.Config().Get("queue.connections.kafka.via")
+	facades.Config().Add("queue.connections.kafka.via", func() (contractsqueue.Driver, error) {
+		return driver, nil
 	})
 	s.T().Cleanup(func() {
-		s.NoError(s.worker.Shutdown())
+		facades.Config().Add("queue.connections.kafka.via", originalVia)
 	})
-
-	go func() {
-		if err := s.worker.Run(); err != nil {
-			facades.Log().Errorf("Queue run error: %v", err)
-		}
-	}()
+	if closer, ok := driver.(interface{ Close() error }); ok {
+		s.T().Cleanup(func() { s.NoError(closer.Close()) })
+	}
+	s.T().Cleanup(s.stopWorker)
 }
 
 func (s *KafkaTestSuite) SetupTest() {
-	jobs.TestResultMu.Lock()
-	jobs.TestResult = nil
-	jobs.TestResultMu.Unlock()
+	s.startWorker()
 
-	jobs.TestErrResultMu.Lock()
-	jobs.TestErrResult = nil
-	jobs.TestErrResultMu.Unlock()
-
+	jobs.ResetTestResult()
+	jobs.ResetTestErrResult()
 	jobs.ResetTestRetryable()
 }
 
 func (s *KafkaTestSuite) TearDownTest() {
+	s.stopWorker()
+
 	_, err := facades.DB().Table("failed_jobs").
 		Where("connection", "kafka").
 		Where("queue", "test").
 		Delete()
 	s.NoError(err)
+}
+
+func (s *KafkaTestSuite) startWorker() {
+	worker := facades.Queue().Worker(contractsqueue.Args{
+		Connection: "kafka",
+		Queue:      "test",
+		Concurrent: 1,
+	})
+	s.worker = worker
+	s.workerDone = make(chan error, 1)
+
+	go func() {
+		s.workerDone <- worker.Run()
+	}()
+}
+
+func (s *KafkaTestSuite) stopWorker() {
+	if s.worker == nil {
+		return
+	}
+
+	s.NoError(s.worker.Shutdown())
+	s.NoError(<-s.workerDone)
+	s.worker = nil
+	s.workerDone = nil
 }
 
 func (s *KafkaTestSuite) TestDispatch() {
@@ -82,10 +106,10 @@ func (s *KafkaTestSuite) TestDispatch() {
 		Dispatch())
 
 	s.Require().Eventually(func() bool {
-		return len(testResultSnapshot()) > 0
+		return len(jobs.TestResultSnapshot()) > 0
 	}, 30*time.Second, 100*time.Millisecond)
 
-	s.Equal(utils.ConvertArgs(testQueueArgs), testResultSnapshot())
+	s.Equal(utils.ConvertArgs(testQueueArgs), jobs.TestResultSnapshot())
 }
 
 func (s *KafkaTestSuite) TestDispatchWithDelay() {
@@ -98,11 +122,11 @@ func (s *KafkaTestSuite) TestDispatchWithDelay() {
 		Dispatch())
 
 	s.Require().Eventually(func() bool {
-		return len(testResultSnapshot()) > 0
+		return len(jobs.TestResultSnapshot()) > 0
 	}, 30*time.Second, 100*time.Millisecond)
 
-	s.GreaterOrEqual(time.Since(start), 1500*time.Millisecond)
-	s.Equal(utils.ConvertArgs(testQueueArgs), testResultSnapshot())
+	s.GreaterOrEqual(time.Since(start), 3*time.Second)
+	s.Equal(utils.ConvertArgs(testQueueArgs), jobs.TestResultSnapshot())
 }
 
 func (s *KafkaTestSuite) TestDispatchChain() {
@@ -123,10 +147,10 @@ func (s *KafkaTestSuite) TestDispatchChain() {
 	}
 
 	s.Require().Eventually(func() bool {
-		return len(testResultSnapshot()) == len(expected)
+		return len(jobs.TestResultSnapshot()) == len(expected)
 	}, 30*time.Second, 100*time.Millisecond)
 
-	s.Equal(expected, testResultSnapshot())
+	s.Equal(expected, jobs.TestResultSnapshot())
 }
 
 func (s *KafkaTestSuite) TestFailedJobAndRetry() {
@@ -138,10 +162,10 @@ func (s *KafkaTestSuite) TestFailedJobAndRetry() {
 	}).OnConnection("kafka").OnQueue("test").Dispatch())
 
 	s.Require().Eventually(func() bool {
-		return len(testErrResultSnapshot()) == 1
+		return len(jobs.TestErrResultSnapshot()) == 1
 	}, 30*time.Second, 100*time.Millisecond)
 
-	s.Equal([]any{"test"}, testErrResultSnapshot())
+	s.Equal([]any{"test"}, jobs.TestErrResultSnapshot())
 
 	var failedJobs []contractsqueue.FailedJob
 	s.Require().Eventually(func() bool {
@@ -154,13 +178,15 @@ func (s *KafkaTestSuite) TestFailedJobAndRetry() {
 	s.Equal((&jobs.TestErr{}).Signature(), failedJobs[0].Signature())
 	s.NotEmpty(failedJobs[0].UUID())
 
+	s.stopWorker()
 	s.Require().NoError(facades.Artisan().Call("queue:retry " + failedJobs[0].UUID()))
+	s.startWorker()
 
 	s.Require().Eventually(func() bool {
-		return len(testErrResultSnapshot()) == 2
+		return len(jobs.TestErrResultSnapshot()) == 2
 	}, 30*time.Second, 100*time.Millisecond)
 
-	s.Equal([]any{"test", "test"}, testErrResultSnapshot())
+	s.Equal([]any{"test", "test"}, jobs.TestErrResultSnapshot())
 
 	s.Require().Eventually(func() bool {
 		failedJobs, err := facades.Queue().Failer().Get("kafka", "test", nil)
@@ -207,6 +233,7 @@ func (s *KafkaTestSuite) TestReleaseBasedRetryExhausted() {
 	s.Equal([]any{"exhausted", "exhausted", "exhausted"}, jobs.TestRetryableResult)
 }
 
+// Clone slice args: TaskToJson rewrites []uint8 values in place.
 func kafkaQueueArgs() []contractsqueue.Arg {
 	args := make([]contractsqueue.Arg, len(testQueueArgs))
 	for i, arg := range testQueueArgs {
@@ -220,18 +247,4 @@ func kafkaQueueArgs() []contractsqueue.Arg {
 	}
 
 	return args
-}
-
-func testResultSnapshot() []any {
-	jobs.TestResultMu.Lock()
-	defer jobs.TestResultMu.Unlock()
-
-	return append([]any(nil), jobs.TestResult...)
-}
-
-func testErrResultSnapshot() []any {
-	jobs.TestErrResultMu.Lock()
-	defer jobs.TestErrResultMu.Unlock()
-
-	return append([]any(nil), jobs.TestErrResult...)
 }

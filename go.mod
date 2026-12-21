@@ -20,7 +20,7 @@ require (
 	github.com/goravel/postgres v1.19.0
 	github.com/goravel/redis v1.19.0
 	github.com/goravel/s3 v1.19.0
-	github.com/goravel/slack v0.0.0-20260819081718-3f42493b34e4
+	github.com/goravel/slack v1.19.0
 	github.com/goravel/sqlite v1.19.0
 	github.com/goravel/sqlserver v1.19.0
 	github.com/gorilla/websocket v1.5.3
