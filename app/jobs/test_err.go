@@ -28,3 +28,19 @@ func (r *TestErr) Handle(args ...any) error {
 
 	return errors.New("test error")
 }
+
+// ResetTestErrResult clears the recorded args of TestErr.
+func ResetTestErrResult() {
+	TestErrResultMu.Lock()
+	defer TestErrResultMu.Unlock()
+
+	TestErrResult = nil
+}
+
+// TestErrResultSnapshot returns a copy of the recorded args of TestErr.
+func TestErrResultSnapshot() []any {
+	TestErrResultMu.Lock()
+	defer TestErrResultMu.Unlock()
+
+	return append([]any(nil), TestErrResult...)
+}

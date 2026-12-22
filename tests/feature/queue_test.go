@@ -26,14 +26,8 @@ func TestQueueTestSuite(t *testing.T) {
 
 // SetupTest will run before each test in the suite.
 func (s *QueueTestSuite) SetupTest() {
-	jobs.TestResultMu.Lock()
-	jobs.TestResult = nil
-	jobs.TestResultMu.Unlock()
-
-	jobs.TestErrResultMu.Lock()
-	jobs.TestErrResult = nil
-	jobs.TestErrResultMu.Unlock()
-
+	jobs.ResetTestResult()
+	jobs.ResetTestErrResult()
 	jobs.ResetTestRetryable()
 
 	// The Queue binding is a singleton, so a fake left enabled by the test
@@ -51,7 +45,7 @@ func (s *QueueTestSuite) TestDispatch() {
 
 	time.Sleep(1 * time.Second)
 
-	s.Equal(utils.ConvertArgs(testQueueArgs), testResultSnapshot())
+	s.Equal(utils.ConvertArgs(testQueueArgs), jobs.TestResultSnapshot())
 }
 
 func (s *QueueTestSuite) TestDispatchWithDelay() {
@@ -59,7 +53,7 @@ func (s *QueueTestSuite) TestDispatchWithDelay() {
 
 	time.Sleep(2 * time.Second)
 
-	s.Equal(utils.ConvertArgs(testQueueArgs), testResultSnapshot())
+	s.Equal(utils.ConvertArgs(testQueueArgs), jobs.TestResultSnapshot())
 }
 
 func (s *QueueTestSuite) TestDispatchChain() {
@@ -81,7 +75,7 @@ func (s *QueueTestSuite) TestDispatchChain() {
 		args = append(args, utils.ConvertArgs(testQueueArgs)...)
 	}
 
-	s.Equal(args, testResultSnapshot())
+	s.Equal(args, jobs.TestResultSnapshot())
 }
 
 func (s *QueueTestSuite) TestDispatchWithQueue() {
@@ -89,7 +83,7 @@ func (s *QueueTestSuite) TestDispatchWithQueue() {
 
 	time.Sleep(1 * time.Second)
 
-	s.Equal(utils.ConvertArgs(testQueueArgs), testResultSnapshot())
+	s.Equal(utils.ConvertArgs(testQueueArgs), jobs.TestResultSnapshot())
 }
 
 func (s *QueueTestSuite) TestDispatchWithConnectionAndQueue() {
@@ -101,7 +95,7 @@ func (s *QueueTestSuite) TestDispatchWithConnectionAndQueue() {
 
 	time.Sleep(1 * time.Second)
 
-	s.Equal(utils.ConvertArgs(testQueueArgs), testResultSnapshot())
+	s.Equal(utils.ConvertArgs(testQueueArgs), jobs.TestResultSnapshot())
 }
 
 func (s *QueueTestSuite) TestSyncFailedJob() {
@@ -130,7 +124,7 @@ func (s *QueueTestSuite) TestFailedJobAndRetry() {
 
 	time.Sleep(2 * time.Second)
 
-	s.Equal([]any{"test"}, testErrResultSnapshot())
+	s.Equal([]any{"test"}, jobs.TestErrResultSnapshot())
 
 	failedJobs, err := facades.Queue().Failer().All()
 
@@ -146,7 +140,7 @@ func (s *QueueTestSuite) TestFailedJobAndRetry() {
 
 	time.Sleep(1 * time.Second)
 
-	s.Equal([]any{"test", "test"}, testErrResultSnapshot())
+	s.Equal([]any{"test", "test"}, jobs.TestErrResultSnapshot())
 }
 
 func (s *QueueTestSuite) TestReleaseBasedRetry() {
@@ -237,7 +231,7 @@ func (s *QueueTestSuite) TestFakeRecordsInsteadOfPushing() {
 		Delay(delay).
 		Dispatch())
 
-	s.Empty(testResultSnapshot())
+	s.Empty(jobs.TestResultSnapshot())
 	s.True(fake.AssertPushed(&jobs.Test{}))
 	s.True(fake.AssertPushed("test"))
 	s.True(fake.AssertPushed(&jobs.Test{}, func(pushed contractsqueue.Pushed) bool {
@@ -270,8 +264,8 @@ func (s *QueueTestSuite) TestFakeRecordsAChainAsItsFirstJob() {
 	}).Dispatch())
 
 	// Nothing ran: both jobs would have executed inline on the sync connection.
-	s.Empty(testResultSnapshot())
-	s.Empty(testErrResultSnapshot())
+	s.Empty(jobs.TestResultSnapshot())
+	s.Empty(jobs.TestErrResultSnapshot())
 
 	s.True(fake.AssertPushedTimes(&jobs.Test{}, 1))
 	s.True(fake.AssertNotPushed(&jobs.TestErr{}))
@@ -296,27 +290,22 @@ func (s *QueueTestSuite) TestFakeOnlyTheGivenJobs() {
 		{name: "wildcard", job: "*est"},
 	} {
 		s.Run(tt.name, func() {
-			jobs.TestResultMu.Lock()
-			jobs.TestResult = nil
-			jobs.TestResultMu.Unlock()
-
-			jobs.TestErrResultMu.Lock()
-			jobs.TestErrResult = nil
-			jobs.TestErrResultMu.Unlock()
+			jobs.ResetTestResult()
+			jobs.ResetTestErrResult()
 
 			fake := facades.Queue().Fake(tt.job)
 			defer fake.Reset()
 
 			// The faked job is recorded, not pushed.
 			s.NoError(facades.Queue().Job(&jobs.Test{}, testQueueArgs).Dispatch())
-			s.Empty(testResultSnapshot())
+			s.Empty(jobs.TestResultSnapshot())
 
 			// A job that is not faked is pushed: on the sync connection it runs
 			// inline, so its error reaches the caller.
 			s.Error(facades.Queue().Job(&jobs.TestErr{}, []contractsqueue.Arg{
 				{Type: "string", Value: "pushed"},
 			}).Dispatch())
-			s.Equal([]any{"pushed"}, testErrResultSnapshot())
+			s.Equal([]any{"pushed"}, jobs.TestErrResultSnapshot())
 
 			s.True(fake.AssertPushedTimes(&jobs.Test{}, 1))
 			s.True(fake.AssertNotPushed(&jobs.TestErr{}))
@@ -331,7 +320,7 @@ func (s *QueueTestSuite) TestFakeLeavesDispatchSyncAlone() {
 
 	s.NoError(facades.Queue().Job(&jobs.Test{}, testQueueArgs).DispatchSync())
 
-	s.Equal(utils.ConvertArgs(testQueueArgs), testResultSnapshot())
+	s.Equal(utils.ConvertArgs(testQueueArgs), jobs.TestResultSnapshot())
 	s.True(fake.AssertNothingPushed())
 }
 
@@ -340,7 +329,7 @@ func (s *QueueTestSuite) TestFakeResetRestoresPushing() {
 
 	fake := facades.Queue().Fake()
 	s.NoError(facades.Queue().Job(&jobs.Test{}, testQueueArgs).Dispatch())
-	s.Empty(testResultSnapshot())
+	s.Empty(jobs.TestResultSnapshot())
 
 	fake.Reset()
 
@@ -348,7 +337,7 @@ func (s *QueueTestSuite) TestFakeResetRestoresPushing() {
 
 	s.NoError(facades.Queue().Job(&jobs.Test{}, testQueueArgs).Dispatch())
 
-	s.Equal(utils.ConvertArgs(testQueueArgs), testResultSnapshot())
+	s.Equal(utils.ConvertArgs(testQueueArgs), jobs.TestResultSnapshot())
 }
 
 // requireSyncQueue skips the test when the default connection queues instead of
