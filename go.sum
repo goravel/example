@@ -303,8 +303,8 @@ github.com/goravel/example-proto v0.0.1 h1:ZxETeKREQWjuJ49bX/Hqj1NLR5Vyj489Ks6dR
 github.com/goravel/example-proto v0.0.1/go.mod h1:I8IPsHr4Ndf7KxmdsRpBR2LQ0Geo48+pjv9IIWf3mZg=
 github.com/goravel/fiber v1.19.0 h1:YUROlkFGqR+IQxg9Mpjaivk6ntPaYfGng+ZmGlbmTos=
 github.com/goravel/fiber v1.19.0/go.mod h1:g4zpopObO1IIC+ohhSSxq3bn/0yq+8CBg9MStlbFec8=
-github.com/goravel/framework v1.19.0 h1:ZYWtoXNeW2ZrzgEZGBrvbFA7xJmWty608rJJ+z19/lU=
-github.com/goravel/framework v1.19.0/go.mod h1:RkUNzAQkKe7DkpYtfu+jTjaFFaSCol8QsCrlJOr5NOA=
+github.com/goravel/framework v1.19.1-0.20261227032456-e3d9816ad55a h1:kVvjP9OJSqwbxPBD7jrGMCKbkie3qy/sB17tNfphd80=
+github.com/goravel/framework v1.19.1-0.20261227032456-e3d9816ad55a/go.mod h1:RkUNzAQkKe7DkpYtfu+jTjaFFaSCol8QsCrlJOr5NOA=
 github.com/goravel/gemini v1.19.0 h1:qgl4L/AOwPc9dWcrc7J8zTjfu8IKecR898zqRCmLs54=
 github.com/goravel/gemini v1.19.0/go.mod h1:hSTgjT8cZ9QvL0yMUalcTur9TZF6Nt+oxCMOkQwlNG8=
 github.com/goravel/gin v1.19.0 h1:nc3Jd6HQhTdNllZ2YeZVKd4NdkbWFrImJIvwVowtQIA=
