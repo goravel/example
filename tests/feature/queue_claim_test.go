@@ -22,7 +22,6 @@ import (
 type QueueClaimTestSuite struct {
 	suite.Suite
 	tests.TestCase
-	scope *tests.ConfigScope
 }
 
 func TestQueueClaimTestSuite(t *testing.T) {
@@ -33,12 +32,8 @@ func (s *QueueClaimTestSuite) SetupSuite() {
 	scope, err := tests.OverrideConfig(map[string]any{
 		"app.disabled_runners": []string{"goravel:queue", "app:queue:database", "app:queue:test"},
 	})
-	s.scope = scope
+	s.T().Cleanup(func() { s.NoError(scope.Restore()) })
 	s.Require().NoError(err)
-}
-
-func (s *QueueClaimTestSuite) TearDownSuite() {
-	s.Require().NoError(s.scope.Restore())
 }
 
 func (s *QueueClaimTestSuite) SetupTest() {
@@ -148,7 +143,7 @@ func (s *QueueClaimTestSuite) TestPopClaimRules() {
 		{
 			name: "future available_at blocks the claim until its time passes",
 			setup: func() {
-				s.dispatchDelayed("delayed", 300*time.Millisecond)
+				s.dispatchDelayed("delayed", 2*time.Second)
 			},
 			delayed:      true,
 			wantAttempts: 1,
@@ -177,7 +172,7 @@ func (s *QueueClaimTestSuite) TestPopClaimRules() {
 				s.Require().Eventually(func() bool {
 					job, err = driver.Pop("default")
 					return err == nil
-				}, 3*time.Second, 25*time.Millisecond)
+				}, 5*time.Second, 25*time.Millisecond)
 			} else {
 				job, err = driver.Pop("default")
 			}
@@ -277,7 +272,8 @@ func (s *QueueClaimTestSuite) TestWorkersClaimEachJobOnce() {
 	defer stop()
 
 	s.Require().Eventually(func() bool {
-		return s.pendingJobs() == 0 && len(jobs.TestResultSnapshot()) == jobCount
+		count, err := facades.DB().Table("jobs").Count()
+		return err == nil && count == 0 && len(jobs.TestResultSnapshot()) == jobCount
 	}, 30*time.Second, 25*time.Millisecond)
 
 	stop()

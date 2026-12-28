@@ -43,19 +43,26 @@ func TestDBDrivers(t *testing.T) {
 		suite.Run(t, &MigrationTestSuite{})
 
 		if connection == "mysql" || connection == "postgres" {
-			scope, err := tests.OverrideConfig(map[string]any{
-				"queue.connections.database.connection": connection,
-				"app.disabled_runners":                  []string{"goravel:queue", "app:queue:database", "app:queue:test"},
-			})
-			if err != nil {
-				panic(err)
-			}
+			func() {
+				scope, err := tests.OverrideConfig(map[string]any{
+					"queue.connections.database.connection": connection,
+					"app.disabled_runners":                  []string{"goravel:queue", "app:queue:database", "app:queue:test"},
+				})
+				if scope != nil {
+					defer func() {
+						if err := scope.Restore(); err != nil {
+							panic(err)
+						}
+					}()
+				}
+				if err != nil {
+					panic(err)
+				}
 
-			suite.Run(t, &QueueClaimTestSuite{})
-
-			if err := scope.Restore(); err != nil {
-				panic(err)
-			}
+				t.Run("QueueClaimTestSuite", func(t *testing.T) {
+					suite.Run(t, &QueueClaimTestSuite{})
+				})
+			}()
 		}
 
 		facades.Config().Add("database.default", "sqlite")
