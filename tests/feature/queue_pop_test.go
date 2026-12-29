@@ -28,7 +28,8 @@ func TestQueuePopTestSuite(t *testing.T) {
 
 func (s *QueuePopTestSuite) SetupSuite() {
 	scope, err := tests.OverrideConfig(map[string]any{
-		"app.disabled_runners":            []string{"goravel:queue", "app:queue:database", "app:queue:test"},
+		"app.disabled_runners": []string{"goravel:queue", "app:queue:database", "app:queue:test"},
+		// SQLite must wait for the write lock so concurrent Pop calls do not fail.
 		"database.connections.sqlite.dsn": "file:" + facades.Config().GetString("database.connections.sqlite.database") + "?_txlock=immediate&_pragma=busy_timeout(5000)",
 	})
 	s.T().Cleanup(func() { s.NoError(scope.Restore()) })
@@ -52,7 +53,7 @@ func (s *QueuePopTestSuite) pendingJobs() int64 {
 	return count
 }
 
-func (s *QueuePopTestSuite) TestPopClaimsOnce() {
+func (s *QueuePopTestSuite) TestPopOnce() {
 	s.dispatch("single")
 
 	driver, err := facades.Queue().Connection("database")
