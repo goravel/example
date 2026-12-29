@@ -7,6 +7,7 @@ import (
 
 	contractsqueue "github.com/goravel/framework/contracts/queue"
 	frameworkerrors "github.com/goravel/framework/errors"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	"goravel/app/facades"
@@ -24,6 +25,33 @@ type QueuePopTestSuite struct {
 
 func TestQueuePopTestSuite(t *testing.T) {
 	suite.Run(t, &QueuePopTestSuite{})
+}
+
+func TestQueuePopDockerDrivers(t *testing.T) {
+	for _, connection := range []string{"postgres", "mysql"} {
+		t.Run(connection, func(t *testing.T) {
+			if connection == "postgres" {
+				t.Skip("framework#1670 fixes the expired reservation filter on PostgreSQL")
+			}
+
+			database, err := facades.Testing().Docker().Database(connection)
+			require.NoError(t, err)
+			require.NoError(t, database.Build())
+			defer func() { require.NoError(t, database.Shutdown()) }()
+			require.NoError(t, database.Ready())
+
+			scope, err := tests.OverrideConfig(map[string]any{
+				"database.default": connection,
+				"database.connections." + connection + ".port": database.Config().Port,
+				"queue.connections.database.connection":        connection,
+				"app.disabled_runners":                         []string{"goravel:queue", "app:queue:database", "app:queue:test"},
+			})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, scope.Restore()) }()
+
+			suite.Run(t, &QueuePopTestSuite{})
+		})
+	}
 }
 
 func (s *QueuePopTestSuite) SetupSuite() {
