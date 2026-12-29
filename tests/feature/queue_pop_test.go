@@ -46,8 +46,8 @@ func TestQueuePopDockerDrivers(t *testing.T) {
 				"queue.connections.database.connection":        connection,
 				"app.disabled_runners":                         []string{"goravel:queue", "app:queue:database", "app:queue:test"},
 			})
-			require.NoError(t, err)
 			defer func() { require.NoError(t, scope.Restore()) }()
+			require.NoError(t, err)
 
 			suite.Run(t, &QueuePopTestSuite{})
 		})
