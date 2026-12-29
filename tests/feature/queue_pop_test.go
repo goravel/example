@@ -9,6 +9,7 @@ import (
 	contractsqueue "github.com/goravel/framework/contracts/queue"
 	frameworkerrors "github.com/goravel/framework/errors"
 	"github.com/goravel/framework/support/carbon"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
 
 	"goravel/app/facades"
@@ -16,19 +17,71 @@ import (
 	"goravel/tests"
 )
 
-// QueueClaimTestSuite covers framework#1669: the database queue driver claims
-// each job once with a conditional update, so concurrent workers and popped
+// QueuePopTestSuite covers framework#1669: the database queue driver pops
+// each job once with a conditional update, so concurrent workers and expired
 // reservations never run the same job twice.
-type QueueClaimTestSuite struct {
+type QueuePopTestSuite struct {
 	suite.Suite
 	tests.TestCase
 }
 
-func TestQueueClaimTestSuite(t *testing.T) {
-	suite.Run(t, &QueueClaimTestSuite{})
+func TestQueuePopTestSuite(t *testing.T) {
+	suite.Run(t, &QueuePopTestSuite{})
 }
 
-func (s *QueueClaimTestSuite) SetupSuite() {
+func TestQueuePopDockerDrivers(t *testing.T) {
+	for _, connection := range []string{"mysql", "postgres"} {
+		database, err := facades.Testing().Docker().Database(connection)
+		if err != nil {
+			panic(err)
+		}
+
+		if err := database.Build(); err != nil {
+			panic(err)
+		}
+
+		if err := database.Ready(); err != nil {
+			panic(err)
+		}
+
+		facades.Config().Add("database.default", connection)
+		facades.Config().Add("database.connections."+connection+".port", database.Config().Port)
+
+		if err := facades.App().Restart(); err != nil {
+			panic(err)
+		}
+
+		func() {
+			scope, err := tests.OverrideConfig(map[string]any{
+				"queue.connections.database.connection": connection,
+				"app.disabled_runners":                  []string{"goravel:queue", "app:queue:database", "app:queue:test"},
+			})
+			if scope != nil {
+				defer func() {
+					if err := scope.Restore(); err != nil {
+						panic(err)
+					}
+				}()
+			}
+			if err != nil {
+				panic(err)
+			}
+
+			t.Run(connection, func(t *testing.T) {
+				suite.Run(t, &QueuePopTestSuite{})
+			})
+		}()
+
+		facades.Config().Add("database.default", "sqlite")
+		if err := facades.App().Restart(); err != nil {
+			panic(err)
+		}
+
+		assert.NoError(t, database.Shutdown())
+	}
+}
+
+func (s *QueuePopTestSuite) SetupSuite() {
 	scope, err := tests.OverrideConfig(map[string]any{
 		"app.disabled_runners": []string{"goravel:queue", "app:queue:database", "app:queue:test"},
 	})
@@ -36,44 +89,44 @@ func (s *QueueClaimTestSuite) SetupSuite() {
 	s.Require().NoError(err)
 }
 
-func (s *QueueClaimTestSuite) SetupTest() {
+func (s *QueuePopTestSuite) SetupTest() {
 	s.RefreshDatabase()
 
 	jobs.ResetTestResult()
 }
 
-func (s *QueueClaimTestSuite) dispatch(arg string) {
+func (s *QueuePopTestSuite) dispatch(arg string) {
 	s.NoError(facades.Queue().Job(&jobs.Test{}, []contractsqueue.Arg{
 		{Type: "string", Value: arg},
 	}).OnConnection("database").OnQueue("default").Dispatch())
 }
 
-func (s *QueueClaimTestSuite) dispatchDelayed(arg string, delay time.Duration) {
+func (s *QueuePopTestSuite) dispatchDelayed(arg string, delay time.Duration) {
 	s.NoError(facades.Queue().Job(&jobs.Test{}, []contractsqueue.Arg{
 		{Type: "string", Value: arg},
 	}).Delay(carbon.Now().StdTime().Add(delay)).OnConnection("database").OnQueue("default").Dispatch())
 }
 
-func (s *QueueClaimTestSuite) pendingJobs() int64 {
+func (s *QueuePopTestSuite) pendingJobs() int64 {
 	count, err := facades.DB().Table("jobs").Count()
 	s.Require().NoError(err)
 
 	return count
 }
 
-func (s *QueueClaimTestSuite) skipSQLiteConcurrency() {
+func (s *QueuePopTestSuite) skipSQLiteConcurrency() {
 	if facades.Config().GetString("queue.connections.database.connection") == "sqlite" {
 		s.T().Skip("SQLite has no row locks")
 	}
 }
 
-func (s *QueueClaimTestSuite) skipPostgresFilterBug() {
+func (s *QueuePopTestSuite) skipPostgresFilterBug() {
 	if facades.Config().GetString("queue.connections.database.connection") == "postgres" {
 		s.T().Skip("framework#1670 fixes the expired reservation filter on PostgreSQL")
 	}
 }
 
-func (s *QueueClaimTestSuite) TestPopClaimRules() {
+func (s *QueuePopTestSuite) TestPopRules() {
 	s.skipPostgresFilterBug()
 	retryAfter := facades.Config().GetInt("queue.connections.database.retry_after", 60)
 	driver, err := facades.Queue().Connection("database")
@@ -94,7 +147,7 @@ func (s *QueueClaimTestSuite) TestPopClaimRules() {
 			wantErr: frameworkerrors.QueueDriverNoJobFound.Args("default"),
 		},
 		{
-			name: "fresh job claims once with 1 attempt",
+			name: "fresh job pops once with 1 attempt",
 			setup: func() {
 				s.dispatch("fresh")
 			},
@@ -112,7 +165,7 @@ func (s *QueueClaimTestSuite) TestPopClaimRules() {
 			wantErr: frameworkerrors.QueueDriverNoJobFound.Args("default"),
 		},
 		{
-			name: "expired reservation claims again with 2 attempts",
+			name: "expired reservation pops again with 2 attempts",
 			setup: func() {
 				s.dispatch("expired")
 				job, err := driver.Pop("default")
@@ -129,7 +182,7 @@ func (s *QueueClaimTestSuite) TestPopClaimRules() {
 			wantArg:      "expired",
 		},
 		{
-			name: "release keeps the attempt count for the next claim",
+			name: "release keeps the attempt count for the next pop",
 			setup: func() {
 				s.dispatch("released")
 				job, err := driver.Pop("default")
@@ -141,7 +194,7 @@ func (s *QueueClaimTestSuite) TestPopClaimRules() {
 			wantArg:      "released",
 		},
 		{
-			name: "future available_at blocks the claim until its time passes",
+			name: "future available_at blocks the pop until its time passes",
 			setup: func() {
 				s.dispatchDelayed("delayed", 2*time.Second)
 			},
@@ -192,7 +245,7 @@ func (s *QueueClaimTestSuite) TestPopClaimRules() {
 	}
 }
 
-func (s *QueueClaimTestSuite) TestConcurrentPopClaimsEachJobOnce() {
+func (s *QueuePopTestSuite) TestConcurrentPopEachJobOnce() {
 	s.skipSQLiteConcurrency()
 	s.skipPostgresFilterBug()
 
@@ -212,10 +265,10 @@ func (s *QueueClaimTestSuite) TestConcurrentPopClaimsEachJobOnce() {
 	s.Require().NoError(err)
 
 	var (
-		wg      sync.WaitGroup
-		mu      sync.Mutex
-		claimed = make(map[string]int, jobCount)
-		errs    []error
+		wg     sync.WaitGroup
+		mu     sync.Mutex
+		popped = make(map[string]int, jobCount)
+		errs   []error
 	)
 	wg.Add(workers)
 	for i := 0; i < workers; i++ {
@@ -236,7 +289,7 @@ func (s *QueueClaimTestSuite) TestConcurrentPopClaimsEachJobOnce() {
 
 				arg := fmt.Sprint(job.Task().Args[0].Value)
 				mu.Lock()
-				claimed[arg]++
+				popped[arg]++
 				mu.Unlock()
 
 				if err := job.Delete(); err != nil {
@@ -251,11 +304,11 @@ func (s *QueueClaimTestSuite) TestConcurrentPopClaimsEachJobOnce() {
 	wg.Wait()
 
 	s.Empty(errs)
-	s.Equal(expected, claimed)
+	s.Equal(expected, popped)
 	s.Zero(s.pendingJobs())
 }
 
-func (s *QueueClaimTestSuite) TestWorkersClaimEachJobOnce() {
+func (s *QueuePopTestSuite) TestWorkersPopEachJobOnce() {
 	s.skipSQLiteConcurrency()
 	s.skipPostgresFilterBug()
 
@@ -281,7 +334,7 @@ func (s *QueueClaimTestSuite) TestWorkersClaimEachJobOnce() {
 	s.Zero(s.pendingJobs())
 }
 
-func (s *QueueClaimTestSuite) startWorkers(count int) (stop func()) {
+func (s *QueuePopTestSuite) startWorkers(count int) (stop func()) {
 	workers := make([]contractsqueue.Worker, 0, count)
 	errCh := make(chan error, count)
 
