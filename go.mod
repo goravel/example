@@ -270,4 +270,4 @@ require (
 	gorm.io/plugin/dbresolver v1.6.2 // indirect
 )
 
-replace github.com/goravel/framework => github.com/goravel/framework v1.19.0
+replace github.com/goravel/framework => github.com/bacarndiaye/framework v1.19.1-0.20261229125716-e91b4a520b87

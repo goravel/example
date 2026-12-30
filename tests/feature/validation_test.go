@@ -613,6 +613,77 @@ func (s *ValidationTestSuite) TestValidateMake() {
 	})
 }
 
+func (s *ValidationTestSuite) TestValidateWildcard() {
+	either := map[string]any{
+		"items.*.a": "required_without:items.*.b",
+		"items.*.b": "required_without:items.*.a",
+	}
+
+	tests := []struct {
+		name  string
+		data  map[string]any
+		rules map[string]any
+		want  map[string]map[string]string
+	}{
+		{
+			name:  "required reaches the item lacking the field",
+			data:  map[string]any{"items": []any{map[string]any{"a": "1"}, map[string]any{"b": "1"}}},
+			rules: map[string]any{"items.*.a": "required"},
+			want: map[string]map[string]string{
+				"items.1.a": {"required": "The items.1.a field is required."},
+			},
+		},
+		{
+			name:  "required passes when every item has the field",
+			data:  map[string]any{"items": []any{map[string]any{"a": "1"}, map[string]any{"a": "2"}}},
+			rules: map[string]any{"items.*.a": "required"},
+		},
+		{
+			name:  "required_without checks the sibling of the same item",
+			data:  map[string]any{"items": []any{map[string]any{"b": "1"}}},
+			rules: map[string]any{"items.*.a": "required_without:items.*.b"},
+		},
+		{
+			name:  "paired required_without passes when the item has one field",
+			data:  map[string]any{"items": []any{map[string]any{"a": "1"}}},
+			rules: either,
+		},
+		{
+			name:  "paired required_without fails on an empty item",
+			data:  map[string]any{"items": []any{map[string]any{}, map[string]any{"a": "1", "b": "1"}}},
+			rules: either,
+			want: map[string]map[string]string{
+				"items.0.a": {"required_without": "The items.0.a field is required when items.0.b is not present."},
+				"items.0.b": {"required_without": "The items.0.b field is required when items.0.a is not present."},
+			},
+		},
+		{
+			name:  "optional string ignores the item lacking the field",
+			data:  map[string]any{"items": []any{map[string]any{"a": "1"}, map[string]any{}}},
+			rules: map[string]any{"items.*.a": "string"},
+		},
+		{
+			name:  "regex pattern keeps its asterisk",
+			data:  map[string]any{"items": []any{map[string]any{"a": "xyz"}}},
+			rules: map[string]any{"items.*.a": "regex:^x.*$"},
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			validator, err := facades.Validation().Make(context.Background(), tt.data, tt.rules)
+			s.Require().NoError(err)
+			s.Equal(tt.want != nil, validator.Fails())
+
+			var got map[string]map[string]string
+			if errors := validator.Errors(); errors != nil {
+				got = errors.All()
+			}
+			s.Equal(tt.want, got)
+		})
+	}
+}
+
 func ruleKey(rule string) string {
 	if idx := strings.Index(rule, ":"); idx >= 0 {
 		return rule[:idx]
