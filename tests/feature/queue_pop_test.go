@@ -7,6 +7,7 @@ import (
 
 	contractsqueue "github.com/goravel/framework/contracts/queue"
 	frameworkerrors "github.com/goravel/framework/errors"
+	"github.com/goravel/framework/support/carbon"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
@@ -15,53 +16,44 @@ import (
 	"goravel/tests"
 )
 
-// QueuePopTestSuite covers framework#1669: the database queue driver pops
-// each job once with a conditional update, so concurrent workers never
-// receive the same job.
+// QueuePopTestSuite covers the database queue driver: Pop locks the candidate
+// row in a transaction on postgres and mysql, and sqlite serializes writers
+// with the immediate transaction lock. Concurrent workers never receive the
+// same job, and framework#1670 recovers jobs whose reservation expired.
 type QueuePopTestSuite struct {
 	suite.Suite
 	tests.TestCase
 }
 
-func TestQueuePopTestSuite(t *testing.T) {
-	suite.Run(t, &QueuePopTestSuite{})
-}
-
-func TestQueuePopDockerDrivers(t *testing.T) {
-	for _, connection := range []string{"postgres", "mysql"} {
+func TestQueuePopDrivers(t *testing.T) {
+	for _, connection := range []string{"sqlite", "postgres", "mysql"} {
 		t.Run(connection, func(t *testing.T) {
-			if connection == "postgres" {
-				t.Skip("framework#1670 fixes the expired reservation filter on PostgreSQL")
+			overrides := map[string]any{
+				"database.default":                      connection,
+				"queue.connections.database.connection": connection,
+				"app.disabled_runners":                  []string{"goravel:queue", "app:queue:database", "app:queue:test"},
 			}
 
-			database, err := facades.Testing().Docker().Database(connection)
-			require.NoError(t, err)
-			require.NoError(t, database.Build())
-			defer func() { require.NoError(t, database.Shutdown()) }()
-			require.NoError(t, database.Ready())
+			if connection == "sqlite" {
+				// SQLite must wait for the write lock so concurrent Pop calls do not fail.
+				overrides["database.connections.sqlite.dsn"] = "file:" + facades.Config().GetString("database.connections.sqlite.database") + "?_txlock=immediate&_pragma=busy_timeout(5000)"
+			} else {
+				database, err := facades.Testing().Docker().Database(connection)
+				require.NoError(t, err)
+				require.NoError(t, database.Build())
+				defer func() { require.NoError(t, database.Shutdown()) }()
+				require.NoError(t, database.Ready())
 
-			scope, err := tests.OverrideConfig(map[string]any{
-				"database.default": connection,
-				"database.connections." + connection + ".port": database.Config().Port,
-				"queue.connections.database.connection":        connection,
-				"app.disabled_runners":                         []string{"goravel:queue", "app:queue:database", "app:queue:test"},
-			})
+				overrides["database.connections."+connection+".port"] = database.Config().Port
+			}
+
+			scope, err := tests.OverrideConfig(overrides)
 			defer func() { require.NoError(t, scope.Restore()) }()
 			require.NoError(t, err)
 
 			suite.Run(t, &QueuePopTestSuite{})
 		})
 	}
-}
-
-func (s *QueuePopTestSuite) SetupSuite() {
-	scope, err := tests.OverrideConfig(map[string]any{
-		"app.disabled_runners": []string{"goravel:queue", "app:queue:database", "app:queue:test"},
-		// SQLite must wait for the write lock so concurrent Pop calls do not fail.
-		"database.connections.sqlite.dsn": "file:" + facades.Config().GetString("database.connections.sqlite.database") + "?_txlock=immediate&_pragma=busy_timeout(5000)",
-	})
-	s.T().Cleanup(func() { s.NoError(scope.Restore()) })
-	s.Require().NoError(err)
 }
 
 func (s *QueuePopTestSuite) SetupTest() {
@@ -81,6 +73,22 @@ func (s *QueuePopTestSuite) pendingJobs() int64 {
 	return count
 }
 
+func (s *QueuePopTestSuite) reserve(arg string, reservedAt *carbon.Carbon) {
+	s.dispatch(arg)
+
+	var rows []struct {
+		ID uint `db:"id"`
+	}
+	s.Require().NoError(facades.DB().Table("jobs").Get(&rows))
+	s.Require().Len(rows, 1)
+
+	_, err := facades.DB().Table("jobs").Where("id", rows[0].ID).Update(map[string]any{
+		"attempts":    1,
+		"reserved_at": carbon.NewDateTime(reservedAt),
+	})
+	s.Require().NoError(err)
+}
+
 func (s *QueuePopTestSuite) TestPopOnce() {
 	s.dispatch("single")
 
@@ -94,6 +102,33 @@ func (s *QueuePopTestSuite) TestPopOnce() {
 
 	_, err = driver.Pop("default")
 	s.ErrorIs(err, frameworkerrors.QueueDriverNoJobFound.Args("default"))
+}
+
+func (s *QueuePopTestSuite) TestPopExpiredReservation() {
+	retryAfter := facades.Config().GetInt("queue.connections.database.retry_after", 60)
+	s.reserve("expired", carbon.Now().SubSeconds(retryAfter+1))
+
+	driver, err := facades.Queue().Connection("database")
+	s.Require().NoError(err)
+
+	job, err := driver.Pop("default")
+	s.Require().NoError(err)
+	s.Equal(2, job.Attempts())
+	s.Equal([]contractsqueue.Arg{{Type: "string", Value: "expired"}}, job.Task().Args)
+
+	_, err = driver.Pop("default")
+	s.ErrorIs(err, frameworkerrors.QueueDriverNoJobFound.Args("default"))
+}
+
+func (s *QueuePopTestSuite) TestPopFreshReservation() {
+	s.reserve("fresh", carbon.Now())
+
+	driver, err := facades.Queue().Connection("database")
+	s.Require().NoError(err)
+
+	_, err = driver.Pop("default")
+	s.ErrorIs(err, frameworkerrors.QueueDriverNoJobFound.Args("default"))
+	s.Equal(int64(1), s.pendingJobs())
 }
 
 func (s *QueuePopTestSuite) TestConcurrentPopEachJobOnce() {
