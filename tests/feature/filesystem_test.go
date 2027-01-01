@@ -1,7 +1,9 @@
 package feature
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -87,6 +89,50 @@ func (s *FilesystemTestSuite) TestPutAndGet() {
 		s.Equal("test", content)
 
 		s.NoError(storage.Delete("test.txt"))
+	}
+}
+
+func (s *FilesystemTestSuite) TestCopyAndMove() {
+	const content = "first line\nsecond line\x00"
+
+	for _, driver := range s.drivers {
+		var storage filesystem.Driver = facades.Storage()
+		if driver != "" {
+			storage = facades.Storage().Disk(driver)
+		}
+
+		for _, tt := range []struct {
+			name       string
+			transfer   func(string, string) error
+			keepSource bool
+		}{
+			{name: "copy", transfer: storage.Copy, keepSource: true},
+			{name: "move", transfer: storage.Move},
+		} {
+			s.Run(cmp.Or(driver, "default")+"/"+tt.name, func() {
+				dir := "transfer-" + rand.Text()
+				source, destination := dir+"/source.txt", dir+"/destination.txt"
+				defer func() { s.NoError(storage.DeleteDirectory(dir)) }()
+
+				s.Error(tt.transfer(source, destination))
+				s.True(storage.Missing(destination))
+
+				s.Require().NoError(storage.Put(source, content))
+				s.Require().NoError(tt.transfer(source, destination))
+
+				got, err := storage.Get(destination)
+				s.Require().NoError(err)
+				s.Equal(content, got)
+
+				if tt.keepSource {
+					original, err := storage.Get(source)
+					s.Require().NoError(err)
+					s.Equal(content, original)
+				} else {
+					s.True(storage.Missing(source))
+				}
+			})
+		}
 	}
 }
 
