@@ -96,7 +96,7 @@ func (s *FilesystemTestSuite) TestCopyAndMove() {
 	const content = "first line\nsecond line\x00"
 
 	for _, driver := range s.drivers {
-		storage := facades.Storage()
+		var storage filesystem.Driver = facades.Storage()
 		if driver != "" {
 			storage = facades.Storage().Disk(driver)
 		}
